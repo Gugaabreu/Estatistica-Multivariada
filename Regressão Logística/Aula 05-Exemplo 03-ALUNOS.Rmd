@@ -1,0 +1,886 @@
+---
+title: "Aula 05 - Exemplo 03: inadimplencia"
+author: "Estatística Multivariada - ESPM"
+date: "22/09/2026"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+options(encoding = "UTF-8")
+
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  out.width = "90%"
+)
+options(scipen = 9999)
+```
+
+## Objetivo da análise
+
+Quais características dos clientes estão associadas a uma maior propensão de inadimplência, e como usar essas informações para prever o risco de clientes futuros?
+
+## Amostra geral
+
+```{r leitura_dados, include=FALSE}
+library(tidyverse)
+library(readxl)
+library(knitr)
+library(pROC)
+
+# Troque o setwd() abaixo pelo seu setwd() obtido com CTRL+SHIFT+H
+setwd("~/Downloads")
+
+dados = read_excel("emprestimo.xlsx")
+```
+
+**Dados disponíveis:** informações cadastrais, financeiras e de crédito de uma amostra de 6.000 clientes que contrataram empréstimo pessoal, incluindo se cada cliente ficou inadimplente ou não.
+
+## Amostra de treino x Amostra de teste
+
+Antes de dividir a amostra de 6.000 clientes em duas bases, é importante saber qual a distribuição de inadimplência na amostra geral:
+
+```{r config_variaveis, echo=FALSE}
+variavel_id = "id_cliente"
+variavel_resposta = "inadimplente"
+
+variaveis_quanti = c(
+  "idade", "renda_mensal", "limite_credito_cartao", "tempo_emprego_anos", "valor_emprestimo", "score_credito"
+)
+
+variaveis_quali = c(
+ "estado_civil", "escolaridade", "tipo_moradia", "possui_dependentes"
+)
+```
+
+```{r inadimplencia, echo=FALSE}
+tabela_distribuicao = dados %>%
+  count(.data[[variavel_resposta]], name = "Frequencia") %>%
+  mutate(Proporcao = Frequencia / sum(Frequencia)) %>%
+  rename(Categoria = all_of(variavel_resposta))
+
+kable(
+  tabela_distribuicao,
+  digits = 3,
+  caption = "Distribuição da variável resposta na amostra geral"
+)
+```
+
+O melhor é que as amostras de treino e de teste tenham aproximadamente a mesma proporção de inadimplentes da amostra geral.
+
+Além disso, recomenda-se que aproximadamente 70% da amostra geral seja sorteada para a amostra de treino.
+
+```{r divisao_amostra, echo=FALSE}
+set.seed(2026)
+
+# Dividindo entre treino e teste respeitando a tabela de distribuição (70% dos dados de treino terão a mesmoa proportação da tabela, e 30% dos dados de teste também)
+
+dados_treino = dados %>%
+  group_by(.data[[variavel_resposta]]) %>%
+  slice_sample(prop = 0.70) %>%
+  ungroup()
+
+dados_teste = dados %>%
+  anti_join(
+    dados_treino %>% select(all_of(variavel_id)),
+    by = variavel_id
+  )
+
+# Função reutilizável para conferir as proporções
+distribuicao_por_amostra = function(base, nome_amostra) {
+  base %>%
+    count(.data[[variavel_resposta]], name = "Frequencia") %>%
+    mutate(
+      Amostra = nome_amostra,
+      Proporcao = Frequencia / sum(Frequencia)
+    ) %>%
+    rename(Categoria = all_of(variavel_resposta))
+}
+
+bind_rows(
+  distribuicao_por_amostra(dados_treino, "Treino"),
+  distribuicao_por_amostra(dados_teste, "Teste")
+) %>%
+  kable(digits = 3, caption = "Distribuição por amostra")
+
+```
+
+## Criação de dummies na amostra de treino
+
+Para criar as dummies, utilizaremos como categoria de referência: Casado, Superior, Propria e Nao para estado civil, escolaridade, tipo de moradia e possui dependentes, respectivamente.
+
+```{r dummies_treino, echo=FALSE}
+# Defina as categorias de referencia para cada variável quali
+categorias_referencia = c(
+  estado_civil = "Casado",
+  escolaridade = "Superior",
+  tipo_moradia = "Propria",
+  possui_dependentes  = "Nao"
+)
+
+dados_treino = dados_treino %>%
+  mutate(
+    across(
+      all_of(variaveis_quali),
+      ~ relevel(
+        factor(.x),
+        ref = categorias_referencia[[cur_column()]]
+      )
+    ),
+    "{variavel_resposta}" := factor(
+      .data[[variavel_resposta]],
+      levels = c("Nao", "Sim") # Segue a regra de primeiro 0 e depois 1
+    )
+  )
+```
+
+## Criação de dummies na amostra de teste
+
+```{r dummies_teste, echo=FALSE}
+dados_teste = dados_teste %>%
+  mutate(
+    across(
+      all_of(variaveis_quali),
+      ~ factor(
+        .x,
+        levels = levels(
+          dados_treino[[cur_column()]]
+        )
+      )
+    ),
+    "{variavel_resposta}" := factor(
+      .data[[variavel_resposta]],
+      levels = levels(
+        dados_treino[[variavel_resposta]]
+      )
+    )
+  )
+```
+
+## Boxplot para as variáveis quantitativas
+
+```{r boxplots, echo=FALSE}
+dados_quanti_grafico = dados_treino %>%
+  select(all_of(c(variavel_resposta, variaveis_quanti))) %>%
+  pivot_longer(
+    cols = all_of(variaveis_quanti),
+    names_to = "Variavel",
+    values_to = "Valor"
+  )
+
+ggplot(dados_quanti_grafico,
+       aes(x = .data[[variavel_resposta]], y = Valor,
+           fill = .data[[variavel_resposta]])) +
+  geom_boxplot() +
+  facet_wrap(~ Variavel, scales = "free_y") + # facet_wrap separa os gráficos
+  theme_minimal()
+```
+
+Obs: Essas "bolinhas" juntas significa que há uma assimetria e não muitos outliers - Normalmente assimetria é identificada ao ver muitos pontinhos todos juntos e próximos um dos outros - Outliers são identificados como "excessão", uma bolinha distante e separada das outras, por exemplo.
+
+#### Interpretação dos Boxplot:
+
+Os inadimplentes parecem ter menor: idade, renda, limite de crédito, score de crédito e tempo no emprego. Já o valor do empréstimo não parece diferenciar os clientes.
+
+## Colunas empilhada para as variáveis qualitativas
+
+```{r empilhadas, echo=FALSE}
+dados_quali_grafico = dados_treino %>%
+  select(all_of(c(variavel_resposta, variaveis_quali))) %>%
+  pivot_longer(
+    cols = all_of(variaveis_quali),
+    names_to = "Variavel", values_to = "Categoria"
+  ) %>%
+  count(Variavel, Categoria,
+        Resposta = .data[[variavel_resposta]]) %>%
+  group_by(Variavel, Categoria) %>%
+  mutate(Proporcao = n / sum(n)) %>% ungroup()
+
+
+ggplot(dados_quali_grafico,
+       aes(Categoria, Proporcao, fill = Resposta)) +
+  geom_col() + facet_wrap(~ Variavel, scales = "free_x")
+
+```
+
+Já considerando as variáveis qualitativas, parece que: ter ou não dependentes não parece diferenciar os inadimplentes dos pagantes.
+
+Enquanto quem tem ensino fundamental ou médio, é divorciado ou solteiro e, ainda, tem casa alugada parece ter mais possibilidade de ser inadimplente do que o que tem ensino superior, é casado e tem moradia própria ou financiada.
+
+#### Terminamos a etapa descritiva.
+
+A etapa descritiva em uma base de dados é fundamental porque organiza, resume e transforma dados brutos e complexos em informações claras, permitindo a compreensão inicial do comportamento das variáveis
+
+## Multicolinearidade
+
+Agora, antes de ajustar o modelo logístico, como temos variáveis explicativas QUANTITATIVAS, precisamos verificar se existe problema de multicolinearidade e, caso tenha, precisamos resolver antes.
+
+```{r correl_grafico, echo=FALSE}
+dados_correl = dados_treino %>%
+  dplyr::select(
+    all_of(variaveis_quanti)
+  )
+
+matriz_correl = cor(
+  dados_correl,
+  use = "pairwise.complete.obs"
+)
+
+library(corrplot)
+
+corrplot(
+  matriz_correl,
+  method = "color",
+  type = "upper",
+  order = "hclust",
+  diag = FALSE,
+  tl.col = "black",
+  tl.cex = 0.8,
+  tl.srt = 45
+)
+```
+
+Pelo mapa de correlações, parece haver uma forte correlação entre renda mensal e limite de cartão de crédito. As demais correlações parecem ser moderadas a fracas.
+
+Para saber os valores das correlações, vamos montar uma tabela com os seus valores:
+
+```{r correl_matriz, echo=FALSE}
+tabela_correlacoes = as.data.frame(as.table(matriz_correl)) %>%
+  rename(
+    Variavel_1 = Var1,
+    Variavel_2 = Var2,
+    Correlacao = Freq
+  ) %>%
+  filter(
+    as.integer(Variavel_1) < as.integer(Variavel_2)
+  ) %>%
+  arrange(desc(abs(Correlacao)))
+
+kable(
+  tabela_correlacoes,
+  digits = 3,
+  caption = "Correlações entre os pares de variáveis quantitativas"
+)
+```
+
+## Modelo logístico preliminar
+
+Para calcular o VIF, precisamos ter um modelo preliminar antes.
+
+Agora, vamos confirmar a multicolinearidade através do VIF e, para isso, é necessário ajustar um modelo preliminar com todas as variáveis:
+
+```{r preliminar, echo=FALSE}
+formula_modelo = reformulate(
+  termlabels = c(variaveis_quanti, variaveis_quali),
+  response = variavel_resposta
+)
+
+# Modelo preliminar
+modelo1 = glm(
+  formula = formula_modelo,
+  data = dados_treino,
+  family = binomial(link = "logit")
+)
+
+tabela_coeficientes = function(modelo) {
+  as.data.frame(coef(summary(modelo))) %>%
+    tibble::rownames_to_column("Termo") %>%
+    dplyr::rename(
+      Estimativa = Estimate,
+      Erro_padrao = `Std. Error`,
+      Estatistica_z = `z value`,
+      Valor_p = `Pr(>|z|)`
+    ) %>%
+    mutate(
+      Estimativa = sprintf("%.6f", Estimativa),
+      Erro_padrao = sprintf("%.6f", Erro_padrao),
+      Estatistica_z = round(Estatistica_z, 3),
+      Valor_p = format.pval(
+        Valor_p,
+        digits = 3,
+        eps = 0.001
+      )
+    )
+}
+
+kable(  tabela_coeficientes(modelo1),  caption = "Modelo logístico preliminar")
+
+```
+
+## VIF/GVIF
+
+```{r gvif, echo=FALSE}
+# Cálculo do GVIF
+resultado_gvif = car::vif(modelo1)
+
+# Organização dos resultados
+tabela_gvif = resultado_gvif %>%
+  as.data.frame() %>%
+  tibble::rownames_to_column("Termo") %>%
+  dplyr::rename(
+    Graus_liberdade = Df,
+    GVIF_ajustado = `GVIF^(1/(2*Df))`
+  )
+
+knitr::kable(
+  tabela_gvif,
+  digits = 3,
+  col.names = c(
+    "Termo",
+    "GVIF",
+    "Graus de liberdade",
+    "GVIF ajustado"
+  ),
+  caption = "Fatores generalizados de inflação da variância"
+)
+
+
+```
+
+GVIF –\> VIF Generalizado
+
+Isso acontece porque temos dummies com mais de 2 categorias (como: casado, divorciado, solteiro), então utilizamos o GVIF.
+
+No GVIF ajustado olhamos a raíz de 5 (2,24) para decidir se há multicolinearidade ou não.
+
+## Gráfico GVIF
+
+```{r grafico_gvif, echo=FALSE}
+# Limite equivalente a VIF = 5
+limite_gvif = sqrt(5)
+
+dados_grafico_gvif = tabela_gvif %>%
+  mutate(
+    Classificacao = if_else(
+      GVIF_ajustado >= limite_gvif,
+      "GVIF ajustado ≥ 2,24",
+      "GVIF ajustado < 2,24"
+    ),
+    Termo = forcats::fct_reorder(
+      Termo,
+      GVIF_ajustado,
+      .desc = TRUE
+    )
+  )
+
+ggplot(
+  dados_grafico_gvif,
+  aes(
+    x = Termo,
+    y = GVIF_ajustado,
+    fill = Classificacao
+  )
+) +
+  geom_col(width = 0.65) +
+  geom_text(
+    aes(
+      label = scales::number(
+        GVIF_ajustado,
+        accuracy = 0.01,
+        decimal.mark = ","
+      )
+    ),
+    hjust = -0.15,
+    fontface = "bold",
+    size = 3.5
+  ) +
+  geom_hline(
+    yintercept = limite_gvif,
+    linetype = "dashed",
+    color = "#B0003A"
+  ) +
+  coord_flip() +
+  scale_fill_manual(
+    values = c(
+      "GVIF ajustado < 2,24" = "#9296A0",
+      "GVIF ajustado ≥ 2,24" = "#B0005A"
+    )
+  ) +
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.12))
+  ) +
+  labs(
+    title = "Fatores Generalizados de Inflação da Variância",
+    subtitle = "O limite 2,24 equivale ao critério VIF = 5",
+    x = NULL,
+    y = "GVIF ajustado",
+    fill = NULL
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    plot.title = element_text(face = "bold"),
+    axis.title.x = element_text(face = "bold"),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+
+```
+
+### Interpretação professora:
+
+Agora estamos utilizando GVIF pois temos variáveis qualitativas com 3 ou mais categorias e, neste caso, também é necessário ajustar seu valor pelos graus de liberdade.
+
+Grau de liberdade:
+
+-   Número de coeficientes que devem ser estimados para medir o efeito desta variável qualitativa = número de variáveis dummies que foram criadas para ela
+
+E, assim, o valor de referência passa a ser $\sqrt{5}$, ou seja, se $GVIF_{ajustado}>\sqrt{5}$ temos problema de multicolinearidade.
+
+Pela tabela de GVIF's e pelo gráfico, temos que realmente renda_mensal e limite_credito_cartao apresentam multicolinearidade.
+
+Na RLM, avaliávamos as correlações entre cada variável explicativa com a variável resposta. AGORA NÃO PODEMOS FAZER ISSO, pois a variável resposta é QUALITATIVA.
+
+Então, temos 2 possibilidades:
+
+1.  Ajustar modelos retirando cada variável com problema de multicolinearidade e verificar qual consegue reduzir mais o AIC em relação ao modelo preliminar
+2.  Realizar testes de hipóteses para verificar a contribuição individual de cada variável
+
+## Testando a retirada de renda e de limite de cartão de crédito através do AIC
+
+```{r aic_gvif, echo=FALSE}
+modelo_sem_renda = update(
+  modelo1, # atualize o número do modelo
+  . ~ . - renda_mensal
+)
+
+modelo_sem_limite = update(
+  modelo1, # atualize o número do modelo
+  . ~ . - limite_credito_cartao
+)
+
+AIC(
+  modelo1,
+  modelo_sem_renda,
+  modelo_sem_limite
+)
+
+# Assim, podemos analisar qual modelo é melhor, o com as duas variáveis, o sem renda ou sem limite.
+
+```
+
+Por este método, temos que a retirada de "limite_credito_cartao" reduz o AIC do modelo completo (4238,60) para 4237,53. Enquanto a retirada da "renda_mensal" aumentaria o AIC para 4249,28.
+
+Logo, deve-se retirar o "limite_credito_cartao".
+
+## Verificando a contribuição individual de cada variável (se sua retirada piora o modelo preliminar)
+
+```{r modelo_contribuicao, echo=FALSE}
+drop1(
+  modelo1, # atualize o número do modelo
+  test = "Chisq"
+)
+
+```
+
+Por este método, também verificamos que a retirada do "limite_credito_cartao" NÃO piora o ajuste do modelo (valor-p \> 0,05), enquanto as demais (inclusive "renda_mensal" que apresenta multicolinearidade com "limite_credito_cartao") piorariam o ajuste do modelo com suas retiradas.
+
+Além disso, podemos verificar que, o valor de AIC com a retirada dessa variável melhoraria o modelo (o valor é reduzido), enquanto que, para outras variáveis não.
+
+Portanto, vamos retirar "limite_credito_cartao" do modelo.
+
+```{r modelo_gvif2, echo=FALSE}
+# Atualizando o modelo
+modelo2 = update( # atualize o número do modelo
+  modelo1, # atualize o número do modelo
+  . ~ . - limite_credito_cartao
+)
+
+# Cálculo do GVIF
+resultado_gvif2 = car::vif(modelo2) # atualize o número do modelo
+
+# Organização dos resultados
+tabela_gvif2 = resultado_gvif2 %>%
+  as.data.frame() %>%
+  tibble::rownames_to_column("Termo") %>%
+  dplyr::rename(
+    Graus_liberdade = Df,
+    GVIF_ajustado = `GVIF^(1/(2*Df))`
+  )
+
+knitr::kable(
+  tabela_gvif2,
+  digits = 3,
+  col.names = c(
+    "Termo",
+    "GVIF",
+    "Graus de liberdade",
+    "GVIF ajustado"
+  ),
+  caption = "Fatores generalizados de inflação da variância do modelo 2" # atualize o número do modelo
+)
+
+```
+
+```{r grafico_gvif2, echo=FALSE}
+# Limite equivalente a VIF = 5
+limite_gvif = sqrt(5)
+
+dados_grafico_gvif2 = tabela_gvif2 %>%
+  mutate(
+    Classificacao = if_else(
+      GVIF_ajustado >= limite_gvif,
+      "GVIF ajustado >= 2,24",
+      "GVIF ajustado < 2,24"
+    ),
+    Termo = forcats::fct_reorder(
+      Termo,
+      GVIF_ajustado,
+      .desc = TRUE
+    )
+  )
+
+ggplot(
+  dados_grafico_gvif2,
+  aes(
+    x = Termo,
+    y = GVIF_ajustado,
+    fill = Classificacao
+  )
+) +
+  geom_col(width = 0.65) +
+  geom_text(
+    aes(
+      label = scales::number(
+        GVIF_ajustado,
+        accuracy = 0.01,
+        decimal.mark = ","
+      )
+    ),
+    hjust = -0.15,
+    fontface = "bold",
+    size = 3.5
+  ) +
+  geom_hline(
+    yintercept = limite_gvif,
+    linetype = "dashed",
+    color = "#B0003A"
+  ) +
+  coord_flip() +
+  scale_fill_manual(
+    values = c(
+      "GVIF ajustado < 2,24" = "#9296A0",
+      "GVIF ajustado >= 2,24" = "#B0005A"
+    )
+  ) +
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.12))
+  ) +
+  labs(
+    title = "Fatores Generalizados de Inflação da Variância - Modelo 2",
+    subtitle = "O limite 2,24 equivale ao critério VIF = 5",
+    x = NULL,
+    y = "GVIF ajustado",
+    fill = NULL
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    plot.title = element_text(face = "bold"),
+    axis.title.x = element_text(face = "bold"),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+
+```
+
+Com a retirada de "limite_credito_cartao" o problema de multicolinearidade foi resolvido. Logo, já podemos realizar o método de seleção de variáveis pelo método de AIC para verificar se mais alguma variável deve ser retirada para melhoria do modelo.
+
+## Método de seleção de variáveis pelo AIC
+
+```{r selecao_AIC, echo=FALSE}
+modelo_base = modelo2 # atualize o número do modelo
+
+modelo_aic = step(
+  modelo_base,
+  direction = "backward",
+)
+
+formula(modelo_aic)
+
+kable(
+  tabela_coeficientes(modelo_aic),
+  caption = "Modelo selecionado pelo AIC"
+)
+
+```
+
+Pelo método de AIC, não retiramos mais nenhuma variável e chegamos então ao modelo final. Para realizar as interpretações, devemos calcular as razões de chances (exp(beta)):
+
+```{r odds, echo=FALSE}
+ic_wald = confint.default(modelo_aic)
+
+tabela_or = tibble(
+  Termo = names(coef(modelo_aic)),
+  OR = exp(coef(modelo_aic)),
+  IC_95_inferior = exp(ic_wald[, 1]),
+  IC_95_superior = exp(ic_wald[, 2])
+) %>%
+  filter(Termo != "(Intercept)") %>%
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+
+kable(
+  tabela_or,
+  caption = "Razões de chances e intervalos de 95%"
+)
+
+```
+
+**Lembrando que:**
+
+-   Tudo que for menor do que 1 indica que é a redução estimada na chance de inadimplência (valor - 1 = % redução estimada)
+
+-   Tudo que for maior do que 1 indica que é o aumento estimado na chance de inadimplência (1 - valor = % aumento estimado)
+
+**NOTE QUE:**
+
+A interpretação das razões de chance (exp(beta)) assumem o aumento de 1 unidade da variável quantitativa mantendo as demais constantes; mas, em variáveis como renda, valor do empréstimo e score de crédito, isso pode não ser tão relevante NA PRÁTICA
+
+Como a razão de chances é exp(beta\**x) de maneira geral, podemos utilizar outro valor de x que não seja 1 para considerar um incremento maior, por exemplo, se x = 1000 para renda, vamos considerar um incremento de 1000 reais na renda e, assim, exp(beta\**1000) será a razão de chances de inadimplência quando a renda aumenta 1000 reais
+
+## Incrementos nas variáveis quantitativas
+
+Vamos obter as razões de chance, por exemplo, quanto o incremento nas variáveis são:
+
+1.  Idade = 1 ano
+2.  Renda mensal = 1000 reais
+3.  Tempo no emprego = 1 ano
+4.  Valor no empréstimo = 1000 reais
+5.  Score de crédito = 50
+
+```{r incremento, echo=FALSE}
+incrementos = c(
+  idade = 1,
+  renda_mensal = 1000,
+  tempo_emprego_anos = 1,
+  valor_emprestimo = 1000,
+  score_credito = 50
+)
+
+termos = intersect(names(incrementos), names(coef(modelo_aic)))
+
+tabela_inc=tibble(
+  Termo = termos,
+  Incremento = unname(incrementos[Termo]),
+  OR_incremento = exp(coef(modelo_aic)[Termo] * Incremento),
+  Variacao_percentual = 100 * (OR_incremento - 1)
+) %>%
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+
+kable(
+  tabela_inc,
+  caption = "Tabela automática de incrementos"
+)
+
+```
+
+Nesse cálculo, para não precisarmos indicar que:
+
+1.  Quando menor que 1 faça: *valor - 1*
+2.  Quando maior que 1 faça: *1 - valor*
+
+Pedimos para que, ele já calcule sempre como valor - 1, ou seja, quando um valor for uma redução, ele vai aparecer como negativo. Também pedimos que resultado da variação (variação percentual) já esteja como valor percentual.
+
+**Logo, temos que:**
+
+-   A cada 1 mil reais adicionais na renda, a chance de inadimplência é 42,72% menor, mantidas as demais variáveis constantes
+
+-   A cada 50 pontos adicionais de score de crédito, a chance de inadimplência é 23,34% menor, mantida as demais variáveis constantes
+
+-   A cada 1mil reais adicionais de empréstimo, a chance de inadimplência é 11,69% MAIOR, mantida as demais variáveis constantes
+
+## Matriz de confusão
+
+```{r matriz_confusao, echo=FALSE}
+
+# Adicionar para usar o pipe
+library(dplyr)
+
+# Cálculo das probabilidades de ocorrência na amostra
+dados_teste = dados_teste %>%
+  mutate(    
+    p_ocorrencia = predict(modelo_aic, newdata = dados_teste, type = "response")  
+  )
+
+# Classificação dos clientes
+ponto_corte = 0.50 # MUDE SE NECESSARIO
+dados_teste = dados_teste %>%  
+  mutate(    
+    classe_prevista = if_else(p_ocorrencia >= ponto_corte, "Sim", "Nao"),    
+    classe_prevista = factor(classe_prevista, levels = c("Nao", "Sim"))
+  )
+
+# Matriz de confusão
+matriz = table(Previsto = dados_teste$classe_prevista,  Real = dados_teste[[variavel_resposta]])
+
+tab_matriz=cbind(matriz)
+rownames(tab_matriz) = c("Previsto: 0", "Previsto: 1")
+colnames(tab_matriz) = c("Real: 0", "Real: 1")
+
+kable(tab_matriz, caption = "Matriz de confusão: ponto de corte = 0,50")
+
+```
+
+Na tabela, temos:
+
+| Valores         | Real: 0 | Real: 1 |
+|-----------------|---------|---------|
+| **Previsto: 0** | VN      | FN      |
+| **Previsto: 1** | FP      | VP      |
+
+-   VN: verdadeiros negativos (pessoas classificadas como adimplentes e que realmente eram adimplentes)
+
+-   VP: verdadeiros positivos (pessoas classificadas como inadimplentes e que realmente eram inadimplentes)
+
+-   FN: falsos negativos (pessoas classificadas como adimplentes e que eram inadimplentes)
+
+-   FP: falsos positivos (pessoas classificadas como inadimplentes e que eram adimplentes)
+
+## Acurácia do modelo
+
+```{r metricas, echo=FALSE}
+VN = matriz["Nao", "Nao"]
+FN = matriz["Nao", "Sim"]
+FP = matriz["Sim", "Nao"]
+VP = matriz["Sim", "Sim"]
+
+metricas = tibble(  
+  Metrica = c(    
+    "Acurácia", "Sensibilidade", "Especificidade",
+    "Precisão (VPP)", "Valor preditivo negativo",    
+    "Taxa de falsos positivos", "Taxa de falsos negativos"  ),  
+  Valor = c(    
+    (VP + VN) / sum(matriz),    
+    VP / (VP + FN),    
+    VN / (VN + FP),    
+    VP / (VP + FP),    
+    VN / (VN + FN),    
+    FP / (FP + VN),    
+    FN / (FN + VP)  
+  )) %>%  
+  mutate(Percentual = scales::percent(Valor, accuracy = 0.1))
+
+kable(  
+  dplyr::select(metricas, Metrica, Percentual),  
+  caption = "Desempenho com ponto de corte = 0,50")
+
+```
+
+1.  Acurácia = Proporção de acertos.
+
+    O nosso modelo com ponto de corte de 0,50 obteve 75.1% de acertos de classificação dos clientes.
+
+2.  Sensibilidade = % de positivos que foram corretamente classificados como positivos
+
+    Apenas 18,1% das pessoas inadimplentes foram corretamente classificadas como inadimplentes
+
+3.  Especificidade = % de negativos que foram corretamente classificados como negativos
+
+    94,6% dos clientes adimplentes, foram corretamente classificados como adimplentes.
+
+4.  Precisão (VPP) = % de pessoas classificadas como positivas que realmente eram positivas
+
+    53,5% dos clientes que foram classificados como inadimplentes, realmente eram inadimplentes.
+
+5.  Valor preditivo negativo = % de pessoas classificadas como negativas que realmente eram negativas
+
+    77,2% dos clientes que eram adimplentes, foram corretamente classificados como adimplentes
+
+6.  Taxa de falsos positivos = % de pessoas adimplentes que foram incorretamente classificadas como inadimplentes
+
+    5,4% das pessoas adimplentes foram incorretamente classificadas como inadimplentes
+
+7.  Taxa de falsos negativos = % de pessoas inadimlpentes que foram incorretamente classificadas como adimplentes
+
+    81,9% das pessoas inadimplentes foram incorretamente classificadas como adimplentes
+
+## Curva ROC e AUC
+
+Mostra como a capacidade do modelo de identificar os casos positivos (inadimplentes) muda quando alteramos o ponto de corte usado para transformar probabilidades em classes, ou seja, o valor acima do qual uma previsão passa a ser considerada "inadimplente"
+
+```{r curva_roc, fig.height=5, fig.width=7, echo=FALSE}
+roc_obj = roc(
+  response = dados_teste$inadimplente,
+  predictor = dados_teste$p_ocorrencia,
+  levels = c("Nao", "Sim"), # Definido no dummies_treino
+  direction = "<",
+  quiet = TRUE
+)
+
+plot(
+  roc_obj,
+  legacy.axes = TRUE,
+  col = "red4",
+  lwd = 3,
+  main = "Curva ROC na amostra de teste"
+)
+
+auc_valor = as.numeric(auc(roc_obj))
+auc_valor
+
+```
+
+Pela AUC = 0,723 temos que o nosso modelo tem 72,3% de capacidade discriminatória (muito bom), porém, as métricas de desempenho mostram que o modelo acerta pouco os clientes que são inadimplentes.
+
+Então, devemos alterar o ponto de corte.
+
+**Lembrando que:** a curva ROC descreve o desempenho para todos os pontos de corte. Ela não depende da escolha inicial de 0,50.
+
+## Ponto de corte ótimo pelo índice de Youden
+
+Uma possível maneira de obter o ponto de corte é através do índice de Youden. Esse índice pode ser utilizado quando a sensibilidade e a especificidade são **igualmente importantes.**
+
+```{r youden, echo=FALSE}
+melhor_youden = coords(   
+  roc_obj,   
+  x = "best",   
+  best.method = "youden",   
+  ret = c("threshold", "sensitivity", "specificity"),   
+  transpose = FALSE )  
+
+melhor_youden
+```
+
+```{r grafico_youden, fig.height=5, fig.width=7, echo=FALSE}
+plot(   
+  roc_obj,   
+  legacy.axes = TRUE,   
+  col = "red3",   
+  lwd = 3,   
+  main = "Curva ROC e ponto de corte de Youden" ) 
+
+points(
+  x = melhor_youden$specificity,
+  y = melhor_youden$sensitivity,
+  col = "#0057B8",
+  pch = 19,
+  cex = 1.4
+)  
+
+legend(   
+  "bottomright",   
+  legend = c(     
+    paste0("AUC = ", round(auc_valor, 3)),     
+    paste0("Corte de Youden = ", round(melhor_youden$threshold, 3))   
+    ),   
+  col = c("red3", "blue4"),   
+  lwd = c(3, NA),   
+  pch = c(NA, 19),   
+  bty = "n" )
+```
+
+Pelo índice de Youden, obtivemos que o ponto de corte que maximiza a sensibilidade e a especificidade é 0,25 aproximadamente (ou seja, 25%). Utilizando este ponto de corte, a sensibilidade aumenta para 71% e a especificidade diminui para 62%.
+
+## Índice de Gini
+
+```{r gini, echo=FALSE}
+gini = 2 * auc_valor - 1 
+
+gini
+```
+
+O índice de Gini obtido foi de aproximadamente 0,446 (44,6%), o que indica que o modelo possui uma capacidade discriminatória boa entre clientes inadimplentes e adimplentes.
+
+Esse valor está bem acima de 0 (que indicaria nenhum poder de discriminação, equivalente a uma classificação aleatória), isso mostra que o modelo consegue separar razoavelmente bem os dois grupos, embora ainda haja espaço para melhorias, já que valores mais próximos de 1 indicariam uma discriminação quase perfeita.

@@ -1,0 +1,282 @@
+---
+title: "Aula 06 - Segmentação: exemplo dos municípios"
+author: "Estatística Multivariada - ESPM"
+date: "13/10/2026"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 8,
+  fig.height = 5,
+  dpi = 120
+)
+
+options(
+  scipen = 9999,
+  encoding = "UTF-8"
+)
+```
+
+# Objetivo
+
+Segmentar significa formar grupos de observações que sejam semelhantes internamente e diferentes dos demais grupos. Neste exemplo introdutório, queremos identificar municípios com perfis semelhantes de participação de mercado de duas marcas de *home theater*.
+
+Como temos somente seis municípios e duas variáveis quantitativas, começaremos com uma análise visual. O objetivo é compreender por que a escala das variáveis afeta as distâncias e, consequentemente, a formação dos grupos.
+
+```{r leitura_dados, include=FALSE}
+library(tidyverse)
+library(readxl)
+library(knitr)
+
+# Defina como diretório de trabalho a pasta em que estão o arquivo .Rmd e a base de dados
+setwd("~/Downloads")
+
+arquivo_dados = "Aula 06.xlsx" #Coloque o nome do arquivo do Excel
+aba_dados = "Municipios" # Coloque o nome da aba do arquivo do Excel
+
+# Fazendo a leitura dos dados:
+dados = read_xlsx(
+  arquivo_dados, # Qual a base de dados? (definido em arquivo_dados)
+  sheet = aba_dados  # Aba de dados do excel (municipios) já definido
+)
+
+# Quero que identifique qual é o municipio que tenho em cada "bolinha" do gráfico
+variavel_identificacao = "Município"
+
+# Quais caracteristicas eu to olhando nesses municipios para tentar agrupá-los?
+# Devem ser quantitativas (gráfico de dispersão)
+variaveis_segmentacao = c("X1", "X2")
+```
+
+# Visualização nas unidades originais
+
+Na análise de cluster de segmentação não temos mais o objetivo de prever, este é um método não supervisionado. Ou seja, para o gráfico de dispersão, tanto faz o que vai no eixo X e no Y (X1, X2)
+
+**Queremos analisar padrões de comportamento para formar grupos.**
+
+### Interpretação da professora:
+
+Como temos apenas 2 variáveis observadas para 6 municípios, podemos construir um gráfico de dispersão para visualizar se há municípios semelhantes em relação às participações de mercado das marcas I e II.
+
+**LEMBRANDO QUE:** como aqui não temos o objetivo de prever uma variável em função da outra (como no caso da regressão), a escolha da variável que vai ser representada em cada eixo foi aleatória.
+
+```{r grafico_original, echo=FALSE}
+ggplot(
+  dados,
+  aes(
+    x = .data[[variaveis_segmentacao[1]]], # Primeira posição X1
+    y = .data[[variaveis_segmentacao[2]]], # Segunda posição X2
+    label = .data[[variavel_identificacao]]
+  )
+) +
+  geom_point(size = 2.5, color = "#B0003A") +
+  # Descola 0.7 para dar um espaço e check para não ficar um nome em cima do outro
+  geom_text(nudge_y = 0.7, check_overlap = TRUE) +
+  labs(
+    title = "Participação no mercado de 2 marcas",
+    x = "Participação marca I (%) - X1",
+    y = "Participação marca II (%) - X2"
+  ) +
+  # Olhamos a intervalo de valores no excel para fazer um minimo e maximo para x e y (X1 vai de 0 a 6 enquanto X2 vai de 25 a 50)
+  coord_cartesian(xlim = c(0, 6), ylim = c(25, 50)) +
+  theme_minimal()
+```
+
+**Ao ver o gráfico, a princípio, parece que temos 3 grupos de municípios com base nessas participações:**
+
+1.  Dracena e Piracaia
+2.  Poá e Santos
+3.  Bragança e Itupeva
+
+**Olhando sem calcular a média de fato, parece que:**
+
+1.  Dracena e Piracaia parecem ter participação ***próxima*** à média da marca I e ***acima*** da média da marca II
+
+2.  Poá e Santos parecem ter participação um ***pouco acima*** da média da marca I e um ***pouco abaixo*** da média da marca II
+
+3.  Bragança e Itupeva parecem ter participação um ***pouco abaixo*** da média da marca I e da marca II
+
+### Interpretação:
+
+Pelo gráfico, é bem perceptível que a participação de mercado da marca I varia muito pouco e, então, é difícil saber visualmente o que é "muito" ou "pouco" acima da média. Já a participação de mercado da marca II varia mais e fica um pouco mais fácil de visualizar as distâncias.
+
+É importante observar que, temos duas escalas muito diferentes, uma indo de 0 a 6 (X1) e outra indo de 25 a 50 (X2). Logo, temos que fazer uma analise das medidas (com DP por exemplo) para justificar o motivo da necessidade de normalização.
+
+Para que seja possível visualizar as reais distâncias, precisamos levar em conta o desvio-padrão:
+
+# Medidas descritivas automatizadas
+
+```{r resumo, echo=FALSE}
+resumo = dados %>%
+  dplyr::select(all_of(variaveis_segmentacao)) %>%
+  summarise(
+    across( # passe
+      everything(), # por tudo
+      list( # e faça a lista das medidas
+        Media = ~ mean(.x, na.rm = TRUE),
+        DP = ~ sd(.x, na.rm = TRUE),
+        CV = ~ 100 * sd(.x, na.rm = TRUE) / mean(.x, na.rm = TRUE)
+      ),
+      .names = "{.col}_{.fn}" # nome da tabela para cada coluna calculada -> use no nome da coluna (X1, X2) _ use o nome da função (média, DP, CV...)
+    )
+  ) %>%
+  pivot_longer( # transpõe da tabela para um longer,ele vai fazer uma coluna para 6 X1, um para cada município e o mesmo para X2, e na outra coluna, vai por os valores calculados.
+    cols = everything(),
+    names_to = c("Variável", "Medida"),
+    # Pegue a média ou Dp ou Cv
+    names_pattern = "(.*)_(Media|DP|CV)",
+    values_to = "Valor"
+  ) %>%
+  pivot_wider(names_from = Medida, values_from = Valor) # Ideia de por os valores em uma matriz normal, uma tabela (linhas: x1, x2... colunas: valor (Media, DP, CV...))
+
+kable(
+  resumo,
+  digits = 2,
+  col.names = c("Variável", "Média", "Desvio-padrão", "CV (%)"),
+  caption = "Medidas descritivas nas unidades originais" # Titulo
+)
+```
+
+**Observação:**
+
+Mesmo que o desvio padrão de X1 seja baixo, pela média ser baixa, o coeficiente de variação não é tão baixo.
+
+Já para X2, mesmo com o desvio padrão alto, a média também é alta, então o coeficiente de variação não fica MUITO alto.
+
+**Podemos observar pelas medidas-resumo que:**
+
+-   Marca I: participação média em torno de 4,1% com uma variação de 0,6 pontos percentuais aproximadamente ao redor desta média e, isto representa quase 14% de variabilidade relativa à média.
+
+-   Marca II: participação média de 35% com uma variação de 8,6 pontos percentuais aproximadamente ao redor desta média e, isto representa perto de 24% de variabilidade relativa à média
+
+Com esta diferença de grandeza das participações de mercado das duas marcas, a marca II pode acabar "dominando" a formação dos grupos (escalas muito diferentes) e, então é necessário realizar uma padronização das variáveis com base no z-score.
+
+# Padronização
+
+Com o Z-score conseguimos dizer o quanto estamos abaixo ou acima da média, "quantos desvios estamos da média?"
+
+Se tivermos um z-score de 3 (acima ou para baixo) temos um outlier, e se tivermos um z-score próximo de 0 estamos próximos da média.
+
+Para cada observação (x), o escore-z é calculado por:
+
+$$
+z = \frac{x-\bar{x}}{s}
+$$
+
+A padronização produz média zero e desvio-padrão um em cada variável.
+
+```{r padronizacao, echo=FALSE}
+dados_padronizados = dados %>%
+  mutate(
+    across(
+      all_of(variaveis_segmentacao),
+      ~ as.numeric(scale(.x))
+    )
+  )
+
+# Podemos printar pois estamos lidando com uma base muito pequena, numa base grande não fazemos isso
+kable(
+  dados_padronizados,
+  digits = 2,
+  caption = "Participações de mercado padronizadas"
+)
+```
+
+## Verificação da padronização
+
+```{r verificacao_padronizacao, echo=FALSE}
+verificacao = dados_padronizados %>%
+  select(all_of(variaveis_segmentacao)) %>%
+  summarise(
+    across(
+      everything(),
+      list(
+        Media = ~ mean(.x),
+        DP = ~ sd(.x)
+      ),
+      .names = "{.col}_{.fn}"
+    )
+  ) %>%
+  pivot_longer(
+    everything(),
+    names_to = c("Variável", "Medida"),
+    names_pattern = "(.*)_(Media|DP)", # não da pra calcular o cv do z-score (cv = dp / média * 100), pois a média do DP é 0, então daria erro.
+    values_to = "Valor"
+  ) %>%
+  pivot_wider(names_from = Medida, values_from = Valor)
+
+kable(
+  verificacao,
+  digits = 3,
+  col.names = c("Variável", "Média", "Desvio-padrão"),
+  caption = "Verificação dos dados padronizados"
+)
+```
+
+Agora que temos os dados padronizados, podemos fazer um novo gráfico com esses dados, e podemos também, indicar uma linha para nos contar onde está exatamente a média de X1 e X2.
+
+Também é possivel interpretar a posição de cada município em relação a média agora que temos a tabela com os valores padronizados:
+
+1.  Poá e Santos
+    -   X1: Ao que indicam tem o mesmo desvio padrão para X1, estão a 1 desvio-padrão acima da média (1 desvio-padrão indica que realmente está acima ou abaixo)
+
+    -   X2: Poá está praticamente na média, estando muito pouco abaixo dela e, Santos está próximo a média também mas está um pouco mais abaixo da média do que Poá
+
+# Visualização padronizada
+
+```{r grafico_padronizado, echo=FALSE}
+library(ggrepel)
+
+ggplot(
+  dados_padronizados,
+  aes(
+    x = .data[[variaveis_segmentacao[1]]],
+    y = .data[[variaveis_segmentacao[2]]],
+    label = .data[[variavel_identificacao]]
+  )
+) +
+  geom_hline(
+    yintercept = 0,
+    color = "#B0003A",
+    linewidth = 0.6
+  ) +
+  geom_vline(
+    xintercept = 0,
+    color = "#B0003A",
+    linewidth = 0.6
+  ) +
+  geom_point(
+    size = 2.5,
+    color = "#222222"
+  ) +
+  geom_text_repel(
+    seed = 123,
+    box.padding = 0.4,
+    point.padding = 0.3,
+    max.overlaps = Inf
+  ) +
+  scale_x_continuous(
+    expand = expansion(mult = 0.20)
+  ) +
+  scale_y_continuous(
+    expand = expansion(mult = 0.15)
+  ) +
+  labs(
+    title = "Participação padronizada de mercado",
+    subtitle = "dados padronizados",
+    x = "Participação da marca I",
+    y = "Participação da marca II"
+  ) +
+  coord_equal() +
+  theme_minimal()
+```
+
+Refazendo o gráfico com as participações padronizadas, ainda temos os mesmo 3 grupos, mas agora conseguimos caracterizá-los melhor:
+
+1.  **Dracena e Piracaia**: participação média da marca I e participação acima da média para marca II
+2.  **Poá e Santos**: participação acima da média da marca I e um pouco abaixo da média da marca II
+3.  **Bragança e Itupeva**: participação abaixo da média para ambas as marcas

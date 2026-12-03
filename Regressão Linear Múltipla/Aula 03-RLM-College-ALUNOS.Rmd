@@ -1,0 +1,1003 @@
+---
+title: "Aula 03 - RLM QUANTIS E QUALIS"
+author: "Estatística Multivariada - ESPM"
+date: "2026-08-27"
+output:
+  pdf_document: default
+  html_document:
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Regressão Linear Múltipla (RLM)
+
+```{r leitura_dados, include=FALSE}
+library(tidyverse)
+# SUBSTITUA O COMANDO ABAIXO PARA O DIRETÓRIO DE VOCÊS!
+library(readxl)
+dados=ISLR2::College # base de dados interna de um pacote do R
+library(knitr) # permite tabelas formatadas
+library(MASS) # permite realizar métodos de seleçaão de variáveis 
+options(scipen=99) # Retira notação científica
+```
+
+## Comandos
+
+Cada codechunk a seguir está com eval=FALSE para não ser executado. Então, preencha o que for necessário em cada um deles e tire o eval=FALSE.
+
+```{r dummies, eval=FALSE}
+dataframe$quali1=factor(dataframe$quali1, levels=c("referencia", "categoria2","categoria3",etc))
+```
+
+```{r modeloinicial, eval=FALSE}
+modelo_inicial = lm(QUANTI_Y ~ QUALI1+QUALI2+ETC+QUANTI1+QUANTI2+ETC, data= dataframe) 
+summary(modelo_inicial)
+```
+
+```{r coefs_modelo_inicial, eval=FALSE}
+resumo = summary(modelo_inicial)
+tabela1 = round(resumo$coefficients,2) # guarda
+# os coeficientes apenas com duas casas decimais
+tabela2 = round(confint(modelo_inicial, level = 0.95),2)
+# guarda o LI e LS com 95% de confiança para os 
+# coeficientes apenas com duas casas decimais
+
+kable(tabela1,caption="Estimativa dos coeficientes e teste de hipóteses do modelo inicial") # formata a 
+# tabela 1 e adiciona um título (caption)
+kable(tabela2,caption="Intervalo de confiança dos coeficientes do modelo inicial") # formata a tabela 2 e 
+# adiciona um título (caption)
+```
+
+```{r mapa_correlacoes, eval=FALSE}
+# Apenas as variáveis explicativas quantitativas
+dados_correl = data_Frame  %>% 
+  dplyr::select(
+    where(is.numeric),
+    -variavel_resposta
+  )
+
+matriz_correl = cor(dados_correl)
+
+library(corrplot)
+
+corrplot(
+  matriz_correl,
+  method = "color",
+  type = "upper",
+  order = "hclust",
+  diag = FALSE,
+  tl.col = "black",
+  tl.cex = 0.7
+)
+```
+
+```{r tabela_correl, eval=FALSE}
+matriz_correl = cor(dados_correl)
+
+posicoes = which(
+  upper.tri(matriz_correl) &
+    abs(matriz_correl) >= 0.70,
+  arr.ind = TRUE
+)
+
+correlacoes_fortes = data.frame(
+  Variavel_1 = rownames(matriz_correl)[posicoes[, 1]],
+  Variavel_2 = colnames(matriz_correl)[posicoes[, 2]],
+  Correlacao = matriz_correl[posicoes]
+)
+
+correlacoes_fortes = correlacoes_fortes  %>% 
+  arrange(desc(abs(Correlacao)))  %>% 
+  mutate(Correlacao = round(Correlacao, 2))
+
+kable(
+  correlacoes_fortes,
+  caption = "Pares de variáveis com correlação absoluta maior ou igual a 0,70"
+)
+```
+
+```{r vif, eval=FALSE}
+library(car)
+vif(modelo_inicial)
+
+```
+
+```{r correl_resposta, eval=FALSE}
+dados_correl_resposta = data_Frame  %>% 
+  dplyr::select(
+    where(is.numeric),
+  )
+
+correlacoes_resposta = cor(
+  dados_correl_resposta
+)[, "variavel_resposta"]
+
+tabela_cor_resposta = data.frame(
+  Variavel = names(correlacoes_resposta),
+  Correlacao = as.numeric(correlacoes_resposta)
+) %>%
+  filter(Variavel != "variavel_resposta") %>%
+  arrange(desc(abs(Correlacao))) %>%
+  mutate(
+    Correlacao = round(Correlacao, 2)
+  )
+
+kable(
+  tabela_cor_resposta,
+  caption = "Correlações das variáveis explicativas com a variável resposta"
+)
+```
+
+```{r modelo_multicolinearidade, eval=FALSE}
+modelo2 = update( # atualize o numero do modelo
+  modelo_inicial, # esse nome depende das etapas anteriores
+  . ~ . - variavel_escolhida
+)
+
+vif(modelo2) # atualize o numero do modelo
+```
+
+```{r modelo_apos_multi, eval=FALSE}
+resumo2 = summary(modelo4) # Atualize o numero do modelo
+tabela3 = round(resumo2$coefficients,2) # guarda
+# os coeficientes apenas com duas casas decimais
+tabela4 = round(confint(modelo4, level = 0.95),2)
+# guarda o LI e LS com 95% de confiança para os 
+# coeficientes apenas com duas casas decimais
+
+kable(tabela3,caption="Estimativa dos coeficientes e teste de hipóteses") # formata a 
+# tabela 1 e adiciona um título (caption)
+kable(tabela4,caption="Intervalo de confiança dos coeficientes") # formata a tabela 2 e 
+# adiciona um título (caption)
+```
+
+```{r selecao, eval=FALSE}
+modelo_final =
+  stepAIC(
+    modelo4, # atualize o modelo
+    direction = "backward"
+  )
+
+formula(modelo_final)
+```
+
+```{r coefs_modelo_selecao, eval=FALSE}
+resumo3 = summary(modelo_final)
+tabela5 = round(resumo3$coefficients,2) # guarda
+# os coeficientes apenas com duas casas decimais
+tabela6 = round(confint(modelo_final, level = 0.95),2)
+# guarda o LI e LS com 95% de confiança para os 
+# coeficientes apenas com duas casas decimais
+
+kable(tabela5,caption="Estimativa dos coeficientes e teste de hipóteses") # formata a 
+# tabela 5 e adiciona um tC-tulo (caption)
+kable(tabela6,caption="Intervalo de confiança dos coeficientes") # formata a tabela 6 e 
+# adiciona um título (caption)
+```
+
+```{r rquadrado, eval=FALSE}
+cat("O valor do R-quadrado AJUSTADO é: ", round(resumo3$adj.r.squared*100,2),"%") # atualize o numero do resumo
+
+cat("O valor do R-quadrado é: ", round(resumo3$r.squared*100,2),"%") # atualize o numero do resumo
+```
+
+```{r centralizacao, eval=FALSE}
+variaveis_quantitativas = c(
+  "quanti1",
+  "quanti2",
+  "quanti3",
+  etc
+) # indique toda as variaveis quantitativas do modelo final
+
+# Centralização das variáveis quantitativas
+dados_cent = nome_dataframe %>% #indique o dataframe
+  mutate(
+    across(
+      all_of(variaveis_quantitativas),
+      ~ .x - mean(.x, na.rm = TRUE),
+      .names = "{.col}_cent"
+    )
+  )
+
+# Nomes das variáveis centralizadas
+variaveis_centralizadas = paste0(
+  variaveis_quantitativas,
+  "_cent"
+)
+
+# Fórmula do modelo
+formula_centralizada = reformulate(
+  c(variaveis_centralizadas, "quali1","quali2",etc), # inclua as qualitativas do modelo final
+  response = "variavel_resposta" # indique a variavel resposta
+)
+
+# Estimação do modelo
+modelo5 = lm(
+  formula_centralizada,
+  data = dados_cent
+) # mude o número do modelo se necessario
+
+# Resultados
+resumo5 = summary(modelo5) # mude o numero do modelo se necessario
+
+tabela7 = round(
+  resumo5$coefficients,
+  2
+) # mude o numero do resumo se necessario
+
+tabela8 = round(
+  confint(modelo5, level = 0.95),
+  2
+) # mude o numero do modelo se necessario
+
+kable(
+  tabela7,
+  caption = "Estimativas dos coeficientes do modelo centralizado"
+)
+
+kable(
+  tabela8,
+  caption = "Intervalos de confiança dos coeficientes do modelo centralizado"
+)
+
+# Médias utilizadas na centralização
+tabela_medias = data.frame(
+  Variavel = variaveis_quantitativas,
+  Media = unname(
+    sapply(
+      dados[variaveis_quantitativas],
+      mean,
+      na.rm = TRUE
+    )
+  )
+) %>%
+  mutate(
+    Media = round(Media, 2)
+  )
+
+kable(
+  tabela_medias,
+  row.names = FALSE,
+  caption = "Médias utilizadas na centralização das variáveis"
+)
+
+```
+
+```{r previsao_modelo_media, eval=FALSE}
+newdata = data.frame(
+  quanti1=valor1,
+  quanti2=valor2,
+  etc,
+  quali1="categoria",
+  quali2="categoria",
+  etc
+)
+  
+tabela9=round(predict(modelo5, newdata, interval = "confidence", level= 0.95),2) # verifique o número do modelo
+
+kable(tabela9,caption="Estimativa média e intervalo de confiança")
+```
+
+```{r previsao_modelo_individual, eval=FALSE}
+newdata = data.frame(
+  quanti1=valor1,
+  quanti2=valor2,
+  etc,
+  quali1="categoria",
+  quali2="categoria",
+  etc
+)
+  
+tabela10=round(predict(modelo5, newdata, interval = "prediction", level= 0.95),2) # verifique o número do modelo
+
+kable(tabela10,caption="Estimativa individual e intervalo de predição")
+
+```
+
+```{r previsao_centralizada_media, eval=FALSE}
+valores_previsao = data.frame(
+  quanti1=valor1,
+  quanti2=valor2,
+  etc,
+  quali1="categoria",
+  quali2="categoria",
+  etc
+)
+
+newdata = valores_previsao %>%
+  mutate(
+    across(
+      all_of(variaveis_quantitativas),
+      ~ .x - mean(
+        dados[[cur_column()]],
+        na.rm = TRUE
+      ),
+      .names = "{.col}_cent"
+    )
+  ) %>%
+  dplyr::select(
+    all_of(variaveis_centralizadas),
+    quali1,
+    quali2,
+    etc
+  )
+
+tabela9 = predict(
+  modelo5, # verifique este número
+  newdata = newdata,
+  interval = "confidence",
+  level = 0.95
+) %>%
+  as.data.frame() %>%
+#  rename(
+#    Estimativa = fit,
+#    Limite_inferior = lwr,
+#    Limite_superior = upr
+#  ) %>%
+  mutate(
+    across(
+      everything(),
+      ~ round(.x, 2)
+    )
+  )
+
+kable(
+  tabela9,
+  row.names = FALSE,
+  caption = "Estimativa média e intervalo de confiança de 95%"
+)
+
+```
+
+```{r previsao_centralizada_individual, eval=FALSE}
+valores_previsao = data.frame(
+  quanti1=valor1,
+  quanti2=valor2,
+  etc,
+  quali1="categoria",
+  quali2="categoria",
+  etc
+)
+
+newdata = valores_previsao %>%
+  mutate(
+    across(
+      all_of(variaveis_quantitativas),
+      ~ .x - mean(
+        dados[[cur_column()]],
+        na.rm = TRUE
+      ),
+      .names = "{.col}_cent"
+    )
+  ) %>%
+  dplyr::select(
+    all_of(variaveis_centralizadas),
+    quali1,
+    quali2,
+    etc
+  )
+
+tabela10 = predict(
+  modelo5, # verifique o número do modelo
+  newdata = newdata,
+  interval = "prediction",
+  level = 0.95
+) %>%
+  as.data.frame() %>%
+#  rename(
+#    Estimativa = fit,
+#    Limite_inferior = lwr,
+#    Limite_superior = upr
+#  ) %>%
+  mutate(
+    across(
+      everything(),
+      ~ round(.x, 2)
+    )
+  )
+
+kable(
+  tabela10,
+  row.names = FALSE,
+  caption = "Estimativa individual e intervalo de predição de 95%"
+)
+
+```
+
+## Regressão Linear Múltipla com variáveis QUANTItavias e QUALItativas
+
+Inicialmente, vamos ajustar um modelo com todas as variáveis.
+
+IMPORTANTE: a base de dados College já está com Private classificada como fator e a primeira categoria é "No", logo essa categoria é a referência.
+
+Objetivo: Quais características ajudam a explicar o Outstate (valor anual, em dólares, cobrado dos alunos de fora do Estado).
+
+```{r modelo_inicial, echo=FALSE}
+modelo_inicial = lm(Outstate ~ Private + Apps + Accept + Enroll + Top10perc + Top25perc + F.Undergrad + P.Undergrad + Room.Board + Books + Personal + PhD + Terminal + S.F.Ratio + perc.alumni + Expend + Grad.Rate, data = dados)
+
+# Colocamos a quali primeiro mas não é obrigatório, podem ser colocadas em qualquer ordem
+
+summary(modelo_inicial)
+```
+
+### Teste de hipóteses global do modelo inicial
+
+As hipóteses do teste global eram:
+
+$H_0$: o modelo não é útil
+
+$H_a$: o modelo é útil
+
+valor-p (do F-statistic) \< 0,00000000000000022 \< $\alpha = 0,5$, então temos evidências para rejeitar $H_0$. Logo, com 95% de confiança, temos evidências de que o modelo é útil. Ou seja, pelo menos uma das variáveis contribui para explicar o valor anual cobrado.
+
+```{r coefs_modelo_inicial2, echo=FALSE}
+resumo = summary(modelo_inicial)
+tabela1 = round(resumo$coefficients,2) # guarda
+# os coeficientes apenas com duas casas decimais
+tabela2 = round(confint(modelo_inicial, level = 0.95),2)
+# guarda o LI e LS com 95% de confiança para os 
+# coeficientes apenas com duas casas decimais
+
+kable(tabela1,caption="Estimativa dos coeficientes e teste de hipóteses do modelo inicial") # formata a 
+# tabela 1 e adiciona um título (caption)
+kable(tabela2,caption="Intervalo de confiança dos coeficientes do modelo inicial") # formata a tabela 2 e 
+# adiciona um título (caption)
+```
+
+## Mapa de correlações
+
+Notamos que variáveis que estão relacionadas (por exemplo, Apps e Accept - pessoas inscritas e pessoas aceitas) possuem sinais opostos nas suas estimativas para a equação (valores negativos e positivos), o que não faz sentido.
+
+Quando isso acontece, é um indicativo de problema de multicolinearidade (redundância entre as variáveis explicativas). Portanto, vamos avaliar um mapa de correlações para tentar visualizar se há correlações altas entre elas:
+
+```{r mapa_correlacoes2, echo=FALSE}
+# Apenas as variáveis explicativas quantitativas
+dados_correl = dados  %>% 
+  dplyr::select(
+    where(is.numeric), # Somente as quantis (temos 16)
+    -Outstate # Tira a variável resposta
+  )
+
+matriz_correl = cor(dados_correl)
+
+library(corrplot)
+
+corrplot(
+  matriz_correl,
+  method = "color",
+  type = "upper",
+  order = "hclust",
+  diag = FALSE,
+  tl.col = "black",
+  tl.cex = 0.7
+)
+```
+
+Pelo mapa de correlações, notamos alguns grupos de variáveis com correlações bem intensas (cores mais intensas, tanto positivas quanto negativas). Vamos montar uma tabela com as correlações mais fortes (maiores ou iguais a 0,70 em módulo)
+
+```{r tabela_correl2, echo=FALSE}
+matriz_correl = cor(dados_correl)
+
+posicoes = which(
+  upper.tri(matriz_correl) & # Guarda as posiçoes das correlações
+    abs(matriz_correl) >= 0.70, # iguais ou maiores que 0,70
+  arr.ind = TRUE
+)
+
+correlacoes_fortes = data.frame( # Ele está montando um df
+  Variavel_1 = rownames(matriz_correl)[posicoes[, 1]],
+  Variavel_2 = colnames(matriz_correl)[posicoes[, 2]],
+  Correlacao = matriz_correl[posicoes]
+)
+
+correlacoes_fortes = correlacoes_fortes  %>% 
+  arrange(desc(abs(Correlacao)))  %>% 
+  mutate(Correlacao = round(Correlacao, 2))
+
+kable(
+  correlacoes_fortes,
+  caption = "Pares de variáveis com correlação absoluta maior ou igual a 0,70"
+)
+```
+
+Obs: aqui não conseguimos ver se a correlação é positiva ou negativa, pois está em módulo.
+
+## Verificação da multicolinearidade através do VIF
+
+Para obter o VIF, cada uma das variáveis explicativas ($X_j$) é considerada como variável resposta em uma regressão linear múltipla com as demais variáveis.
+
+Se o VIF for maior do que 5, há um forte indício de multicolinearidade e precisamos avaliar a retirada da variável no modelo:
+
+```{r vif2, echo=FALSE}
+library(car)
+vif(modelo_inicial)
+
+```
+
+Agora, precisamos calcular as correlações com a variável resposta (Outstate) para saber qual que sai. Pois teremos que considerar a que menos se relaciona com a variável resposta para poder removê-la.
+
+Como há muitas variáveis com VIF superior a 5, precisamos decidir qual será a primeira a ser retirada do modelo. Para isso, necessitamos das correlações de cada variável explicativa quantitativa com a resposta (Outstate).
+
+```{r correl_resposta2, echo=FALSE}
+dados_correl_resposta = dados  %>% 
+  dplyr::select(
+    where(is.numeric),
+  )
+
+correlacoes_resposta = cor(
+  dados_correl_resposta # Correlacione as variáveis sempre com a
+)[, "Outstate"] # variável resposta (Outstate)
+
+tabela_cor_resposta = data.frame( # Não retirar quando for d.f
+  Variavel = names(correlacoes_resposta),
+  Correlacao = as.numeric(correlacoes_resposta)
+) %>%
+  filter(Variavel != "Outstate") %>% # Quero que calcule a correl
+  arrange(desc(abs(Correlacao))) %>% # das explicativas com a resposta, mas não a correl da resposta com a resposta
+  mutate(
+    Correlacao = round(Correlacao, 2)
+  )
+
+kable(
+  tabela_cor_resposta,
+  caption = "Correlações das variáveis explicativas com a variável resposta"
+)
+
+```
+
+A gente tira a de menor correlação (última na tabela), somente se, o VIF dela na tabela acima for maior do que 5 (se não for vamos para a de menor correlação com o VIF maior que 5). Sempre tiramos uma por uma, pois pode ser que tiramos uma e ao calcular o VIF novamente, o problema tenha sumido.
+
+Por esta tabela de correlações com Outstate, temos que Accept é aquela que apresenta associação mais fraca (-0,03) entre as que apresentam VIF \> 5.
+
+Portanto, ela será a PRIMEIRA a ser retirada do modelo:
+
+```{r modelo_multicolinearidade2, echo=FALSE}
+modelo2 = update( # atualize o numero do modelo (modelo2)
+  modelo_inicial, # esse nome depende das etapas anteriores
+  . ~ . - Accept 
+)
+
+# . ~ . para não mexer no y nem no x, somente tirar a variável escolhida
+# Mudamos o nome do modelo a cada etapa feita
+
+vif(modelo2) # atualize o numero do modelo
+
+```
+
+Ele resolveu parte do problema, mas não tudo. Ainda existem variáveis com VIF \> 5. Então vamos olhar a tabela de cima novamente para ver qual é a de menor correlação com a variável resposta e que tenha o VIF maior que 5.
+
+Obs: Não precisamos de uma tabela de correlação nova, pois essa tabela é somente de correlação, ela não tem nada a ver com o modelo. Ou seja, vamos sempre usar a mesma como base para ver qual variável retirar ou não.
+
+A próxima variável da tabela com menor correlação e que tenha o VIF \> 5 é o Enroll, pois, ao retirar Accept, o VIF de Books e Apps foi ajustado. Então vamos criar outro modelo sem o Enroll.
+
+#### Anotação da professora sobre essa parte:
+
+Houve melhora do VIF e para algumas variáveis isso foi até resolvido, mas ainda temos problemas. Portanto, devemos tirar Enroll que é a proxima com associação mais fraca com Outstate pela tabela construída anteriormente:
+
+```{r modelo_multicolinearidade3, echo=FALSE}
+modelo3 = update( # atualize o numero do modelo (modelo2)
+  modelo2, # Vira modelo2 para partir do último modelo feito!
+  . ~ . - Enroll 
+)
+# . ~ . para não mexer no y nem no x, somente tirar a variável escolhida
+# Mudamos o nome do modelo a cada etapa feita
+
+vif(modelo3) # atualize o numero do modelo
+
+```
+
+Obs: Consideramos como \> 5 qualquer número maior do que exatamente 5.
+
+### Atividade para a casa: retirar as variáveis com VIF \> 5 até esse problema parar.
+
+A retirada do Enroll resolveu apenas uma variável, mas ainda restaram variáveis com VIF acima de 5. Então teremos que fazer o processo novamente.
+
+Vamos verificar na tabela qual é a variável que tem menos correlação com a variável resposta (Outstate) e que tenha um VIF superior a 5. No nosso caso, é o Top25perc com um VIF de 5.573362, então vamos retirar ela do modelo:
+
+```{r modelo_multicolinearidade4, echo=FALSE}
+modelo4 = update( # atualize o numero do modelo (modelo2)
+  modelo3, # Vira modelo3 para partir do último modelo feito!
+  . ~ . - Top25perc
+)
+# . ~ . para não mexer no y nem no x, somente tirar a variável escolhida
+# Mudamos o nome do modelo a cada etapa feita
+
+vif(modelo4) # atualize o numero do modelo
+
+```
+
+Após retirar o Top25perc, resolvemos todos os problemas, não existem mais VIF's acima de 5!
+
+Se olharmos bem para o mapa de calor, essas 3 variáveis que retiramos estavam reunidas, todas com uma cor muito forte, indicando uma grande relação entre elas. Ou seja, faz sentido que ao retirar essas 3 variáveis o problema tenha sido resolvido!
+
+Agora que resolvemos a multicolinearidade, vamos realizar o teste de hipóteses global:
+
+### Teste de hipóteses global do modelo "final"
+
+```{r modelo_final, echo=FALSE}
+summary(modelo4) # Não precisa copiar tudo do modelo_inicial, pois o modelo4 já está ajustado, basta fazer um summary(modelo4)
+```
+
+$H_0$: o modelo não é útil
+
+$H_a$: o modelo é útil
+
+valor-p (do F-statistic) \< 0,00000000000000022 \< $\alpha = 0,5$, então temos evidências para rejeitar $H_0$. Logo, com 95% de confiança, temos evidências de que o modelo é útil. Ou seja, pelo menos uma das variáveis contribui para explicar o valor anual cobrado.
+
+### Testes de hipóteses individuais
+
+```{r modelo_apos_multi2, echo=FALSE}
+resumo2 = summary(modelo4) # Atualize o numero do modelo
+tabela3 = round(resumo2$coefficients,2) # guarda
+# os coeficientes apenas com duas casas decimais
+tabela4 = round(confint(modelo4, level = 0.95),2)
+# guarda o LI e LS com 95% de confiança para os 
+# coeficientes apenas com duas casas decimais
+
+kable(tabela3,caption="Estimativa dos coeficientes e teste de hipóteses") # formata a 
+# tabela 1 e adiciona um título (caption)
+kable(tabela4,caption="Intervalo de confiança dos coeficientes") # formata a tabela 2 e adiciona um título (caption)
+
+```
+
+Agora que sabemos que o modelo é útil, vamos verificar se cada uma das variáveis explicativas contribuem INDIVIDUALMENTE para prever o valor anual cobrado dos estudantes de fora do Estado (Outstate), mantendo as demais constantes. Ou seja:
+
+$H_0: \beta_i=0$: a variável explicativa $i$ não contribui para prever "Outstate", mantendo as demais constantes
+
+$H_a: \beta_i \neq0$: a variável explicativa $i$ contribui para prever "Outstate", mantendo as demais constantes
+
+As variáveis que apresentarem $valor-p \leq \alpha (0,05)$ teremos evidências de que contribuem individualmente para prever "Outstate" (rejeitamos $H_0$). Portanto, temos que:
+
+Apps, Top10perc, F.Undergrad, P.Undergrad, Books e PhD NÃO tem evidências de contribuir para prever "Oustate" individualmente ($valor-p > \alpha$).
+
+Logo, é necessário realizar o método de seleção de variáveis para verificar se conseguimos um modelo melhor com equilíbrio entre quantidade de variáveis e qualidade de ajuste.
+
+## Método de seleção de variáveis
+
+```{r selecao2, echo=FALSE}
+modelo_final =
+  stepAIC(
+    modelo4, # atualize o modelo
+    direction = "backward"
+  )
+
+formula(modelo_final)
+# O modelo final já guarda o resultado do akaike, não precisamos retiras as variáveis que "pioram" o modelo.
+
+```
+
+Pelo método de seleção de variáveis backward, a retirada de "P.Undergrad" e de "Books" conseguiu reduzir o AIC do modelo 4 (modelo ajustado após resolver a multicolinearidade). Logo, nosso **modelo final** agora possui 12 variáveis explicativas e vamos obter os coeficientes deste modelo:
+
+```{r coefs_modelo_selecao2, echo=FALSE}
+resumo3 = summary(modelo_final)
+tabela5 = round(resumo3$coefficients,2) # guarda
+# os coeficientes apenas com duas casas decimais
+tabela6 = round(confint(modelo_final, level = 0.95),2)
+# guarda o LI e LS com 95% de confiança para os 
+# coeficientes apenas com duas casas decimais
+
+kable(tabela5,caption="Estimativa dos coeficientes e teste de hipóteses") # formata a 
+# tabela 5 e adiciona um tC-tulo (caption)
+kable(tabela6,caption="Intervalo de confiança dos coeficientes") # formata a tabela 6 e 
+# adiciona um título (caption)
+
+```
+
+### Equação estimada:
+
+A equação estimada do modelo final após o método de seleção de variáveis é:
+
+$$
+Outstate = -1978.11 + 2539.60PrivateYes + 0.06Apps + 9.40Top10Perc
+$$
+
+$$
+- 0.05F.Undergrad + 0.89Room.Board - 0.31Personal + 17.43PhD
+$$
+
+$$
++ 25.50Terminal - 54.31S.F.Ratio + 40.57perc.alumni + 0.18Expend
+$$
+
+$$
++ 25.12Grad.Rate
+$$
+
+Observação: o intercepto apresentou um valor NEGATIVO, ou seja, este valor seria o valor esperado do "Outstate" (valor anual cobrado de um estudante de fora do estado) quando todas as variáveis assumirem valor 0.
+
+Mas, não faz sentido prático o "Outstate" ser negativo, então, será necessário reestimar a equação do modelo final CENTRALIZANDO NAS MÉDIAS DE TODAS AS VARIÁVEIS **QUANTITATIVAS**
+
+## Centralizando nas médias das variáveis quantitativas
+
+```{r centralizacao2, echo=FALSE}
+variaveis_quantitativas = c(
+  "Apps", # Somente as explicativas, a variável resposta não.
+  "Top10perc",
+  "F.Undergrad",
+  "Room.Board",
+  "Personal",
+  "PhD",
+  "Terminal",
+  "S.F.Ratio",
+  "perc.alumni",
+  "Expend",
+  "Grad.Rate"
+) # indique toda as variaveis quantitativas do modelo final
+
+# Centralização das variáveis quantitativas
+dados_cent = dados %>% #indique o dataframe
+  mutate(
+    across(
+      all_of(variaveis_quantitativas),
+      ~ .x - mean(.x, na.rm = TRUE),
+      .names = "{.col}_cent"
+    )
+  )
+
+# Nomes das variáveis centralizadas
+variaveis_centralizadas = paste0(
+  variaveis_quantitativas,
+  "_cent"
+)
+
+# Fórmula do modelo
+formula_centralizada = reformulate(
+  c(variaveis_centralizadas, "Private"), # inclua as qualitativas do modelo final
+  response = "Outstate" # indique a variavel resposta
+)
+
+# Estimação do modelo
+modelo5 = lm(
+  formula_centralizada,
+  data = dados_cent
+) # mude o número do modelo se necessario
+
+# Resultados
+resumo5 = summary(modelo5) # mude o numero do modelo se necessario
+
+tabela7 = round(
+  resumo5$coefficients,
+  2
+) # mude o numero do resumo se necessario
+
+tabela8 = round(
+  confint(modelo5, level = 0.95),
+  2
+) # mude o numero do modelo se necessario
+
+kable(
+  tabela7,
+  caption = "Estimativas dos coeficientes do modelo centralizado"
+)
+
+kable(
+  tabela8,
+  caption = "Intervalos de confiança dos coeficientes do modelo centralizado"
+)
+
+# Médias utilizadas na centralização
+tabela_medias = data.frame(
+  Variavel = variaveis_quantitativas,
+  Media = unname(
+    sapply(
+      dados[variaveis_quantitativas],
+      mean,
+      na.rm = TRUE
+    )
+  )
+) %>%
+  mutate(
+    Media = round(Media, 2)
+  )
+
+kable(
+  tabela_medias,
+  row.names = FALSE,
+  caption = "Médias utilizadas na centralização das variáveis"
+)
+
+```
+
+### Nova equação estimada:
+
+$$
+Outstate = 8593.99 + 0.06(Apps-3001,64) + 9.40(Top10perc-27,56) - 
+$$
+
+$$
+0.05(F.Undergrad-3699,91) + 0.89(Room.Board-4357,53) - 
+$$
+
+$$
+0.31(Personal-1340,64) + 17.43(PhD-72,66) + 25.50(Terminal-79,70)-
+$$
+
+$$
+54.31(S.F.Ratio-14,09) + 40.57(perc.alumni-22,74) + 
+$$
+
+$$
+0.18(Expend-9660,17) + 25.12(Grad.Rate-65,46) + 2539.60PrivateYes
+$$
+
+## Interpretação da equação
+
+Interpretação do intercepto:
+
+O valor da mensalidade para alunos que moram fora do estado é de \$8593.99, considerando que estudam em uma universidade pública. Quando a média de inscrições recebidas é 3001.64, 27.56% dos alunos estão no top 10, há 3699.91 alunos de graduação em período integral, com um gasto de \$4357.53 com alojamento e alimentação por estudante, com um gasto pessoal estimado de \$1340.64, onde há 72.66% dos docentes com doutorado, 79.70% dos docentes tem titulação máxima possível em sua área, a razão entre o número de alunos e o número de docentes é 14.09, o percentual de ex-alunos que realizam doações à instituição é de 22.74%, os gastos educacionais anual por aluno é \$9660.17 e a taxa de conclusão de curso é de 65.46%
+
+E qual seria a intepretação considerando a variável PrivateYes?
+
+-   Há um aumento de 2539.60 para faculdades particulares em relação a pública
+
+Qual seria a interpretação considerando a variável Top10perc?
+
+-   Há um aumento de 9.40 no valor anual cobrado para cada 1% a mais dos alunos que estejam no top 10%
+
+```{r rquadrado2, echo=FALSE}
+cat("O valor do R-quadrado AJUSTADO é: ", round(resumo3$adj.r.squared*100,2),"%") # atualize o numero do resumo
+
+cat("O valor do R-quadrado é: ", round(resumo3$r.squared*100,2),"%") # atualize o numero do resumo
+
+```
+
+Com este modelo final, temos 75,16% da variabilidade dos valores anuais cobrados dos estudantes de fora do Estado sendo explicada pelas variáveis que ficaram no nosso modelo final.
+
+Portanto, podemos realizar previsões.
+
+## Previsão para o valor anual **médio** de instituições com um perfil escolhido
+
+### Previsão considerando a média
+
+Uma instituição privada de ensino superior recebeu 3.000 inscrições no período analisado. Entre os novos alunos, 30% estavam entre os 10% melhores de suas turmas no ensino médio.
+
+A instituição possui 4.000 alunos de graduação em período integral, e os gastos anuais estimados com alojamento e alimentação são de US\$ 4.500 por estudante, enquanto os gastos pessoais estimados correspondem a US\$ 1.500.
+
+Em relação ao corpo docente, 75% dos professores possuem doutorado e 80% possuem a titulação máxima possível em sua área.
+
+A instituição apresenta uma razão de 14 alunos por docente, 25% dos ex-alunos realizam doações, o gasto educacional anual é de US\$ 9.000 por estudante e a taxa de conclusão dos cursos é de 70%.
+
+Utilizando o modelo de regressão linear múltipla centralizado:
+
+a)  estime o valor anual médio esperado cobrado de estudantes provenientes de outros estados por instituições com esse perfil;
+
+b)  obtenha o intervalo de confiança de 95% para esse valor médio esperado;
+
+c)  interprete a estimativa pontual e o intervalo de confiança no contexto apresentado.
+
+```{r previsao_centralizada_media2, echo=FALSE}
+valores_previsao = data.frame(
+  Apps = 3000,
+  Top10perc = 30,
+  F.Undergrad = 4000,
+  Room.Board = 4500,
+  Personal = 1500,
+  PhD = 75,
+  Terminal = 80,
+  S.F.Ratio = 14,
+  perc.alumni = 25,
+  Expend = 9000,
+  Grad.Rate = 70,
+  Private = "Yes" # Ele aumenta sozinho, sabendo que é particular
+)
+
+newdata = valores_previsao %>%
+  mutate(
+    across(
+      all_of(variaveis_quantitativas),
+      ~ .x - mean(
+        dados[[cur_column()]],
+        na.rm = TRUE
+      ),
+      .names = "{.col}_cent"
+    )
+  ) %>%
+  dplyr::select(
+    all_of(variaveis_centralizadas),
+    Private
+  )
+
+tabela9 = predict(
+  modelo5, # verifique este número
+  newdata = newdata,
+  interval = "confidence",
+  level = 0.95 # Intervalo de confiança de 95%
+) %>%
+  as.data.frame() %>%
+#  rename(
+#    Estimativa = fit,
+#    Limite_inferior = lwr,
+#    Limite_superior = upr
+#  ) %>%
+  mutate(
+    across(
+      everything(),
+      ~ round(.x, 2)
+    )
+  )
+
+kable(
+  tabela9,
+  row.names = FALSE,
+  caption = "Estimativa média e intervalo de confiança de 95%"
+)
+
+```
+
+### Previsão considerando a individualidade
+
+Uma instituição privada de ensino superior recebeu 3.000 inscrições no período analisado. Entre os novos alunos, 30% estavam entre os 10% melhores de suas turmas no ensino médio.
+
+A instituição possui 4.000 alunos de graduação em período integral, e os gastos anuais estimados com alojamento e alimentação são de US\$ 4.500 por estudante, enquanto os gastos pessoais estimados correspondem a US\$ 1.500.
+
+Em relação ao corpo docente, 75% dos professores possuem doutorado e 80% possuem a titulação máxima possível em sua área. A instituição apresenta uma razão de 14 alunos por docente, 25% dos ex-alunos realizam doações, o gasto educacional anual é de US\$ 9.000 por estudante e a taxa de conclusão dos cursos é de 70%.
+
+Utilizando o modelo de regressão linear múltipla centralizado:
+
+a) estime o valor anual cobrado de estudantes provenientes de outros estados por essa instituição específica;
+
+b) determine o intervalo de predição de 95% para o valor anual a ser cobrado;
+
+c) interprete a previsão pontual e o intervalo de predição no contexto apresentado.
+
+```{r previsao_centralizada_individual2, echo=FALSE}
+valores_previsao = data.frame(
+  Apps = 3000,
+  Top10perc = 30,
+  F.Undergrad = 4000,
+  Room.Board = 4500,
+  Personal = 1500,
+  PhD = 75,
+  Terminal = 80,
+  S.F.Ratio = 14,
+  perc.alumni = 25,
+  Expend = 9000,
+  Grad.Rate = 70,
+  Private = "Yes" # Ele aumenta sozinho, sabendo que é particular
+)
+
+newdata = valores_previsao %>%
+  mutate(
+    across(
+      all_of(variaveis_quantitativas),
+      ~ .x - mean(
+        dados[[cur_column()]],
+        na.rm = TRUE
+      ),
+      .names = "{.col}_cent"
+    )
+  ) %>%
+  dplyr::select(
+    all_of(variaveis_centralizadas),
+    Private
+  )
+
+tabela10 = predict(
+  modelo5, # verifique este número
+  newdata = newdata,
+  interval = "prediction",
+  level = 0.95 # Intervalo de confiança de 95%
+) %>%
+  as.data.frame() %>%
+#  rename(
+#    Estimativa = fit,
+#    Limite_inferior = lwr,
+#    Limite_superior = upr
+#  ) %>%
+  mutate(
+    across(
+      everything(),
+      ~ round(.x, 2)
+    )
+  )
+
+kable(
+  tabela10,
+  row.names = FALSE,
+  caption = "Estimativa individual e intervalo de predição de 95%"
+)
+
+```

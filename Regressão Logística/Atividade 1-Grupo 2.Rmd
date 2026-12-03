@@ -1,0 +1,1995 @@
+---
+title: "Atividade 1 - Grupo 2"
+author: "Estatística Multivariada - ESPM"
+date: "2026-09-29"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+options(encoding = "UTF-8")
+
+knitr::opts_chunk$set(
+  echo = FALSE, # Não precisa ficar colocando echo = false
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  out.width = "90%"
+)
+options(scipen = 9999)
+```
+
+## O PROBLEMA
+
+Um aplicativo de delivery de comida quer entender o que explica a avaliação média que os clientes dão aos restaurantes parceiros e o que diferencia os restaurantes que recebem o selo 'Super Restaurante'. Foram coletados dados dos últimos 6 meses de restaurantes ativos em três capitais.
+
+### PROBLEMAS GERENCIAIS:
+
+1.  Quais características dos restaurantes estão associadas à nota média de avaliação e como prevê-la?
+2.  Quais características estão associadas à obtenção do selo Super Restaurante e como estimar essa chance?
+
+### CATEGORIAS DE REFERÊNCIA:
+
+Para as Partes 1 e 2, considere como referência um restaurante que **não usa entregadores próprios**, que **não participa das campanhas promocionais do app**, **de comida brasileira**, de **pequeno porte** em **São Paulo**.
+
+```{r leitura_dados, include=FALSE}
+library(MASS)
+library(tidyverse)
+library(readxl)
+library(knitr)
+library(pROC)
+library(car)
+
+# Troque o setwd() abaixo pelo seu setwd() obtido com CTRL+SHIFT+H
+setwd("~/Downloads")
+
+dados = read_xlsx("base_02_delivery.xlsx")
+```
+
+```{r config_variaveis, echo=FALSE}
+variavel_id = "id_restaurante"
+variavel_resposta = "nota_media"
+
+variaveis_quanti = c( "pedidos_no_prazo_mes", "pedidos_atrasados_mes", "pedidos_total_mes", "tempo_preparo_min", "tempo_total_entrega_min", "taxa_resposta_chat_pct", "meses_na_plataforma", "ticket_medio" )
+
+variaveis_quali = c( "entrega_propria", "promocoes_ativas", "tipo_cozinha", "porte", "cidade" )
+
+```
+
+## PARTE 1
+
+O objetivo é identificar como a nota média dada pelos clientes nos últimos 6 meses pode ser prevista com base nas demais variáveis explicativas. Utilize a base completa (5.000 observações) e $\alpha$ = 5%. **Não use a variável super_restaurante nesta parte**.
+
+Faça:
+
+a)  Realiza uma análise descritiva construindo gráficos de dispersão de cada variável explicativa quantitativa com a nota média dada pelos clientes nos últimos 6 meses e boxplots da nota média dada pelos clientes nos últimos 6 meses segmentada pelas categorias de cada variável explicativa qualitativa. Comente os principais padrões observados.
+
+b)  Construa o mapa e a matriz de correlações entre as variáveis explicativas quantitativas e identifique possíveis candidatas a multicolinearidade.
+
+c)  Ajuste o modelo completo (dummies das variáveis explicativas qualitativas + variáveis explicativas quantitativas). Calcule o VIF das variáveis quantitativas e resolva a multicolinearidade caso ela exista.
+
+d)  Após resolver o problema de multicolinearidade (se existir), realize o teste de hipóteses global e os testes de hipóteses individuais. Escrevas as hipóteses H0 e Há no contexto do problema, assim como as conclusões.
+
+e)  Aplique o método de seleção de variáveis pelo critério de AIC, descrevendo cada passo, e apresente o modelo final.
+
+f)  Interprete os coeficientes do modelo final no contexto do problema (centralizando nas médias, se necessário), bem como o R² e o R² ajustado.
+
+## Análise descritiva
+
+Para comparar as proporções de nota_media entre as categorias, podemos organizar todas as variáveis em formato longo e produzir um único conjunto de gráficos.
+
+```{r dispersao, echo=FALSE}
+dados_quanti_grafico = dados %>%
+  # Dylyr para pegar a função select do tidyverse.
+  dplyr::select(all_of(c(variavel_resposta, variaveis_quanti))) %>%
+  pivot_longer(
+    cols = all_of(variaveis_quanti),
+    names_to = "Variavel",
+    values_to = "Valor"
+  )
+
+ggplot(dados_quanti_grafico,
+       aes(x = Valor, y = .data[[variavel_resposta]])) +
+  geom_point(color="gray") + geom_smooth(method="lm",se=FALSE,color="red") +
+  facet_wrap(~ Variavel, scales = "free_x") + # facet_wrap separa os gráficos
+  theme_minimal()
+```
+
+Podemos notar que, a tendência da nota média em "pedidos_no_prazo_mes", "ticket_medio", "pedidos_total_mes" e "taxa_resposta_chat_pct" tende a aumentar conforme essas variáveis aumentam.
+
+Já para "tempo_preparo_min", "tempo_total_entrega_min" e "pedidos_atrasados_mes" a tendência da nota média é diminuir conforme essas variáveis aumentam.
+
+Entretanto, temos uma variável que parece não influenciar o aumento ou redução da nota média, que é "meses_na_plataforma".
+
+```{r dummies}
+# Defina as categorias de referencia para cada variável quali
+dados$entrega_propria=factor(dados$entrega_propria, levels=c("Nao", "Sim"))
+
+dados$promocoes_ativas=factor(dados$promocoes_ativas, levels=c("Nao", "Sim"))
+
+dados$tipo_cozinha = factor(dados$tipo_cozinha, levels = c("Brasileira", "Lanches", "Japonesa"))
+
+dados$porte = factor(dados$porte, levels = c("Pequeno", "Medio", "Grande"))
+
+dados$cidade = factor(dados$cidade, levels = c("SaoPaulo", "Curitiba", "Recife"))
+
+```
+
+```{r boxplot, echo=FALSE}
+dados_quali_grafico = dados %>%
+  select(all_of(c(variavel_resposta, variaveis_quali))) %>%
+  pivot_longer(
+    cols = all_of(variaveis_quali),
+    names_to = "Variavel",
+    values_to = "Valor"
+  )
+
+ggplot(dados_quali_grafico,
+       aes(x = Valor, y = .data[[variavel_resposta]],
+           fill = Valor)) +
+  geom_boxplot(show.legend = FALSE) +
+  facet_wrap(~ Variavel, scales = "free_x") + # facet_wrap separa os gráficos
+  theme_minimal()
+```
+
+De acordo com o boxplot, podemos afirmar que, os restaurantes que tendem a ter uma nota média maior são:
+
+1.  Os restaurantes japoneses em relação aos restaurantes brasileiros e lanchonetes
+2.  Restaurantes com entregas próprias em relação aos que não tem
+3.  Restaurantes de médio porte, em relação aos restaurentes de pequeno e grande porte
+
+Enquanto restaurantes que tem promoções ativas ou não e restaurantes que estão localizados em São Paulo, Recife e Curitiba não parecem diferenciar a nota média
+
+## Mapa de correlações
+
+```{r mapa_correlacoes, echo=FALSE}
+# Apenas as variáveis explicativas quantitativas
+dados_correl = dados  %>% 
+  dplyr::select(
+    where(is.numeric),
+      -variavel_resposta
+  )
+
+matriz_correl = cor(dados_correl)
+
+library(corrplot)
+
+corrplot(
+  matriz_correl,
+  method = "color",
+  type = "upper",
+  order = "hclust",
+  diag = FALSE,
+  tl.col = "black",
+  tl.cex = 0.7
+)
+```
+
+```{r tabela_correl, echo=FALSE}
+matriz_correl = cor(dados_correl)
+
+posicoes = which(
+  upper.tri(matriz_correl) &
+    abs(matriz_correl) >= 0.70,
+  arr.ind = TRUE
+)
+
+correlacoes_fortes = data.frame(
+  Variavel_1 = rownames(matriz_correl)[posicoes[, 1]],
+  Variavel_2 = colnames(matriz_correl)[posicoes[, 2]],
+  Correlacao = matriz_correl[posicoes]
+)
+
+correlacoes_fortes = correlacoes_fortes  %>% 
+  arrange(desc(abs(Correlacao)))  %>% 
+  mutate(Correlacao = round(Correlacao, 2))
+
+kable(
+  correlacoes_fortes,
+  caption = "Pares de variáveis com correlação absoluta maior ou igual a 0,70"
+)
+```
+
+Ao analisar a matriz de correlação e a tabela de correlação notamos que existem duas variáveis com uma forte correlação:
+
+1.  tempo_preparo_min e tempo_total_entrega_min –\> Correlação de 0.92
+2.  pedidos_no_prazo_mes e pedidos_total_mes –\> Correlação de 0,77
+
+### Construindo um modelo inicial
+
+```{r modelo_inicial}
+modelo_inicial = lm(nota_media ~ pedidos_no_prazo_mes + pedidos_atrasados_mes + pedidos_total_mes + tempo_preparo_min + tempo_total_entrega_min + taxa_resposta_chat_pct + meses_na_plataforma + ticket_medio + entrega_propria + promocoes_ativas + tipo_cozinha + porte + cidade, data= dados) 
+
+summary(modelo_inicial)
+```
+
+## VIF - Verificação de multicolinearidade
+
+O VIF só é calculado para as variáveis QUANTITATIVAS. Por isso, vamos montar um modelo à parte, apenas com elas (sem nenhuma dummy).
+
+Isso é necessário porque, quando o modelo tem uma qualitativa com mais de 2 categorias (como tipo_cozinha, porte e cidade), o `car::vif()` passa a calcular o GVIF e não o VIF.
+
+```{r funcoes_auxiliares}
+# Função auxiliar: junta nomes no formato "a", "b" e "c" para usar nos textos
+lista_pt = function(x) {
+  # paste0 cola os textos sem espaço; aqui coloca aspas em volta de cada nome
+  x = paste0("\"", x, "\"")
+
+  # se tem só um nome, devolve ele mesmo
+  if (length(x) <= 1) return(x)
+
+  # paste com collapse junta os nomes separados por vírgula; o último entra com "e"
+  paste0(paste(x[-length(x)], collapse = ", "), " e ", x[length(x)])
+}
+
+# Função auxiliar: gráfico de barras do VIF (limite em 5)
+# vif_valores é o resultado do vif(); titulo é o título do gráfico
+grafico_vif = function(vif_valores, titulo) {
+
+  # tabela com o nome da variável e o VIF de cada uma
+  tabela = data.frame(
+    Variavel = names(vif_valores),
+    VIF = as.numeric(vif_valores)
+  ) %>%
+    mutate(
+      Classificacao = if_else(VIF >= 5, "VIF ≥ 5", "VIF < 5"),
+      Variavel = forcats::fct_reorder(Variavel, VIF, .desc = TRUE)
+    )
+
+  ggplot(tabela, aes(x = Variavel, y = VIF, fill = Classificacao)) +
+    geom_col(width = 0.65) +
+    geom_text(
+      aes(label = scales::number(VIF, accuracy = 0.01, decimal.mark = ",")),
+      hjust = -0.15,
+      fontface = "bold",
+      size = 3.5
+    ) +
+    geom_hline(yintercept = 5, linetype = "dashed", color = "#B0003A") +
+    coord_flip() +
+    scale_fill_manual(
+      values = c("VIF < 5" = "#9296A0", "VIF ≥ 5" = "#B0005A")
+    ) +
+    scale_y_continuous(expand = expansion(mult = c(0, 0.12))) +
+    labs(
+      title = titulo,
+      subtitle = "A linha tracejada marca o limite VIF = 5",
+      x = NULL,
+      y = "VIF",
+      fill = NULL
+    ) +
+    theme_minimal() +
+    theme(
+      legend.position = "top",
+      plot.title = element_text(face = "bold"),
+      axis.title.x = element_text(face = "bold"),
+      panel.grid.major.y = element_blank(),
+      panel.grid.minor = element_blank()
+    )
+}
+```
+
+```{r vif, echo=FALSE}
+# Modelo separado, SOMENTE com as variáveis quantitativas (nenhuma dummy aqui)
+modelo_vif = lm(nota_media ~ pedidos_no_prazo_mes + pedidos_atrasados_mes + pedidos_total_mes + tempo_preparo_min + tempo_total_entrega_min + taxa_resposta_chat_pct + meses_na_plataforma + ticket_medio, data = dados)
+
+# vif_inicial guarda o VIF de cada variável quantitativa
+vif_inicial = car::vif(modelo_vif)
+
+# kable() deixa o resultado em formato de tabela
+kable(
+  data.frame(Variavel = names(vif_inicial), VIF = as.numeric(vif_inicial)),
+  digits = 2,
+  caption = "VIF das variáveis quantitativas"
+)
+```
+
+```{r grafico_vif_inicial, echo=FALSE}
+grafico_vif(vif_inicial, "VIF das variáveis quantitativas")
+```
+
+```{r vif_altos, include=FALSE}
+# vif_altos guarda o nome das variáveis com VIF >= 5
+vif_altos = names(vif_inicial)[vif_inicial >= 5]
+```
+
+Vemos que existem `r length(vif_altos)` variáveis com VIF \>= 5 (`r lista_pt(vif_altos)`), e como isso não pode acontecer, pois significa multicolinearidade, vamos ter que analisar qual é a variável explicativa que tem menos correlação com a variável resposta.
+
+```{r correl_resposta, echo=FALSE}
+# tabela_cor_resposta guarda a correlação de cada variável quantitativa com a nota_media
+# (as correlações ficam sem arredondar aqui, para usar nas retiradas; só arredondamos na hora de mostrar)
+tabela_cor_resposta = data.frame(
+  Variavel = variaveis_quanti,
+  # cor() calcula a correlação de cada coluna com a nota_media
+  Correlacao = as.numeric(cor(dados[variaveis_quanti], dados[[variavel_resposta]]))
+) %>%
+  # abs() tira o sinal; ordenamos da maior para a menor correlação (em valor absoluto)
+  arrange(desc(abs(Correlacao)))
+
+kable(
+  mutate(tabela_cor_resposta, Correlacao = round(Correlacao, 2)),
+  caption = "Correlações das variáveis explicativas com a variável resposta"
+)
+```
+
+Comparamos as correlações em valor absoluto, pois o sinal só mostra a direção da relação. Uma correlação de -0,60 é tão forte quanto uma de 0,60.
+
+### Retirada iterativa das variáveis quantitativas com VIF \>= 5
+
+Vamos retirar uma variável por vez, sempre a que tiver a menor correlação com a variável resposta e VIF \>= 5. Depois de cada retirada, calculamos o VIF de novo, até que todos fiquem abaixo de 5.
+
+```{r retirada_iterativa, results='asis', echo=FALSE}
+# modelo_vif_atual guarda o modelo que vai sendo atualizado a cada retirada (começa no modelo_vif)
+modelo_vif_atual = modelo_vif
+
+# variaveis_retiradas guarda o nome das variáveis retiradas, na ordem em que saíram
+variaveis_retiradas = c()
+
+# passo conta em qual rodada estamos
+passo = 1
+
+# repeat repete o bloco abaixo até encontrar um break
+repeat {
+
+  # term.labels são os nomes das variáveis que ainda estão no modelo
+  variaveis_no_modelo = attr(terms(modelo_vif_atual), "term.labels")
+
+  # break sai do repeat; o vif() precisa de pelo menos 2 variáveis no modelo
+  if (length(variaveis_no_modelo) < 2) break
+
+  # VIF do modelo atual
+  vif_atual = car::vif(modelo_vif_atual)
+
+  # altos guarda as variáveis com VIF >= 5
+  altos = names(vif_atual)[vif_atual >= 5]
+
+  # se não sobrou nenhuma com VIF >= 5, a multicolinearidade acabou
+  if (length(altos) == 0) break
+
+  # entre as variáveis com VIF >= 5, pegamos a de MENOR correlação (em valor absoluto) com a nota_media
+  tabela_altos = tabela_cor_resposta %>%
+    filter(Variavel %in% altos) %>%
+    arrange(abs(Correlacao))
+
+  # a primeira linha é a de menor correlação
+  variavel_retirar = tabela_altos$Variavel[1]
+  correlacao_retirar = round(tabela_altos$Correlacao[1], 2)
+
+  # cat() escreve o texto no documento; \n pula linha
+  cat("\n\n#### Passo ", passo, "\n\n", sep = "")
+
+  if (passo == 1) {
+    cat(
+      "A variável explicativa com a menor correlação com a variável resposta e que tenha um VIF \\>= 5 é a **",
+      variavel_retirar, "** = ", correlacao_retirar,
+      ".\n\nEntão vamos retirar essa variável e ver se resolvemos os problemas de multicolinearidade:\n\n",
+      sep = ""
+    )
+  } else {
+    cat(
+      "Ao retirar a variável **", variaveis_retiradas[length(variaveis_retiradas)],
+      "**, as outras variáveis que têm VIF \\>= 5 continuaram (", paste(altos, collapse = ", "),
+      "), ou seja, teremos que ver qual é a variável explicativa que tem menos relação com a variável resposta depois de **",
+      variaveis_retiradas[length(variaveis_retiradas)], "**. Essa variável é a **",
+      variavel_retirar, "** = ", correlacao_retirar, ".\n\n",
+      sep = ""
+    )
+  }
+
+  # update() refaz o modelo sem a variável; paste0 monta a fórmula ". ~ . - variavel"
+  modelo_vif_atual = update(modelo_vif_atual, as.formula(paste0(". ~ . - ", variavel_retirar)))
+
+  # guarda o nome da variável retirada
+  variaveis_retiradas = c(variaveis_retiradas, variavel_retirar)
+
+  # VIF do modelo depois da retirada (se ainda tiver 2 ou mais variáveis)
+  if (length(attr(terms(modelo_vif_atual), "term.labels")) >= 2) {
+    vif_novo = car::vif(modelo_vif_atual)
+    cat(
+      knitr::kable(
+        data.frame(Variavel = names(vif_novo), VIF = as.numeric(vif_novo)),
+        digits = 2,
+        caption = paste0("VIF depois do passo ", passo)
+      ),
+      sep = "\n"
+    )
+  }
+
+  # soma 1 no contador para a próxima rodada
+  passo = passo + 1
+}
+
+cat("\n\n")
+```
+
+Após remover `r ifelse(length(variaveis_retiradas) == 1, "essa variável", paste(length(variaveis_retiradas), "variáveis"))` (`r lista_pt(variaveis_retiradas)`), não sobraram mais VIF's que sejam \>= 5, ou seja, a multicolinearidade foi resolvida.
+
+```{r grafico_vif_final, echo=FALSE}
+# vif_final guarda o VIF do modelo sem multicolinearidade
+vif_final = car::vif(modelo_vif_atual)
+
+grafico_vif(vif_final, "VIF depois de resolver a multicolinearidade")
+```
+
+Depois de resolver a multicolinearidade, montamos o modelo COMPLETO definitivo (dummies + apenas as quantitativas que sobraram):
+
+```{r modelo_completo_sem_multi, echo=FALSE}
+# quantitativas que sobraram = quantitativas menos as que foram retiradas
+variaveis_quanti_sobraram = setdiff(variaveis_quanti, variaveis_retiradas)
+
+# formula_modelo4 junta as quantitativas que sobraram com todas as qualitativas
+formula_modelo4 = reformulate(
+  c(variaveis_quanti_sobraram, variaveis_quali),
+  response = variavel_resposta
+)
+
+# modelo4 é o modelo completo, já sem multicolinearidade
+modelo4 = lm(formula_modelo4, data = dados)
+```
+
+Lembrando que, removemos `r length(variaveis_retiradas)` `r ifelse(length(variaveis_retiradas) == 1, "variável", "variáveis")` por conta do VIF, ou seja, a partir desta etapa, não devemos mais considerar `r ifelse(length(variaveis_retiradas) == 1, "essa variável", "essas variáveis")` em qualquer outra etapa que fizermos (testes, seleção de variáveis, centralização, estimar equação, previsão, etc.)
+
+Nosso modelo depois de retirar a multicolinearidade ficou com `r length(attr(terms(modelo4), "term.labels"))` variáveis explicativas. Logo, vamos trabalhar apenas com essas.
+
+## Teste de hipóteses
+
+```{r objetos_teste_global, include=FALSE}
+# fstatistic guarda a estatística F do teste global e os dois graus de liberdade
+estat_f = summary(modelo4)$fstatistic
+
+# pf() calcula o valor-p do teste F (lower.tail = FALSE pega a cauda da direita)
+p_global = pf(estat_f["value"], estat_f["numdf"], estat_f["dendf"], lower.tail = FALSE)
+```
+
+### Teste de hipóteses global do modelo "final"
+
+Para o teste global:
+
+$H_0$: todos os coeficientes das variáveis explicativas são iguais a zero, ou seja, o modelo não contribui para prever a nota média.
+
+$H_a$: pelo menos um coeficiente é diferente de zero.
+
+Como o valor-p do teste F (`r format.pval(p_global, digits = 3, eps = 0.001)`) é menor que 5%, rejeitamos $H_0$. Logo, o modelo é útil para prever a nota média.
+
+```{r modelo4, echo=FALSE}
+# modelo4 é o modelo sem as variáveis retiradas pelo VIF (criado acima)
+summary(modelo4)
+```
+
+Agora que sabemos que o modelo é útil, vamos verificar se cada uma das variáveis explicativas contribuem INDIVIDUALMENTE para prever o valor da nota média, mantendo as demais constantes. Ou seja:
+
+$H_0: \beta_i = 0$: a variável explicativa $i$ não contribui para prever nota_media, mantendo as demais constantes
+
+$H_a: \beta_i \neq 0$: a variável explicativa $i$ contribui para prever nota_media, mantendo as demais constantes
+
+### Teste de hipóteses individual
+
+```{r modelo_apos_multi, echo=FALSE}
+resumo2 = summary(modelo4) # Atualize o numero do modelo
+tabela3 = round(resumo2$coefficients,5)
+tabela4 = round(confint(modelo4, level = 0.95),5)
+
+kable(tabela3,caption="Estimativa dos coeficientes e teste de hipóteses") # 
+kable(tabela4,caption="Intervalo de confiança dos coeficientes") # formata a
+```
+
+As variáveis que apresentarem $valor-p \leq \alpha$ nos darão evidências estatísticas de que contribuem individualmente para prever nota_media. Portanto, temos que:
+
+```{r nao_significativas, results='asis', echo=FALSE}
+# coefs_modelo4 é a tabela de coeficientes (estimativa, erro, t e valor-p)
+coefs_modelo4 = summary(modelo4)$coefficients
+
+# nao_signif guarda os termos com valor-p > 5% (setdiff tira o intercepto da lista)
+nao_signif = setdiff(rownames(coefs_modelo4)[coefs_modelo4[, "Pr(>|t|)"] > 0.05], "(Intercept)")
+
+if (length(nao_signif) > 0) {
+  cat("-   ", paste(nao_signif, collapse = ", "),
+      " **NÃO** possuem evidências estatísticas de contribuição para prever nota_media individualmente\n\n", sep = "")
+} else {
+  cat("-   Todas as variáveis possuem evidências estatísticas de contribuição para prever nota_media individualmente\n\n")
+}
+```
+
+Logo, é necessário realizar o método de seleção de variáveis para verificar se conseguimos um modelo melhor com equilíbrio entre quantidade de variáveis e qualidade de ajuste.
+
+## Método de seleção de variáveis pelo AIC
+
+```{r selecao10, echo=FALSE}
+modelo5 =
+  stepAIC(
+    modelo4, # atualize o modelo
+    direction = "backward"
+  )
+
+formula(modelo5)
+
+knitr::kable(
+  modelo5$anova,
+  caption = "Etapas da seleção de variáveis pelo critério AIC"
+)
+```
+
+Lembrando que: no AIC, quanto MENOR o valor, melhor é o modelo. Isso vale também quando o AIC é negativo: quanto MAIS negativo, melhor.
+
+```{r objetos_aic, include=FALSE}
+# gsub() tira o "- " do começo do nome de cada passo do stepAIC; [-1] pula a linha inicial (modelo completo)
+retiradas_aic = gsub("^- ", "", modelo5$anova$Step[-1])
+
+# n_variaveis_final conta quantas variáveis explicativas ficaram no modelo final
+n_variaveis_final = length(attr(terms(modelo5), "term.labels"))
+
+# frase_aic é o texto que descreve o que o stepAIC fez
+frase_aic = if (length(retiradas_aic) > 0) {
+  paste0(
+    "Pelo método de AIC, temos que, a retirada ",
+    ifelse(length(retiradas_aic) == 1, "da variável ", "das variáveis "),
+    lista_pt(retiradas_aic),
+    " conseguiu reduzir o AIC do modelo4 (modelo ajustado após a multicolinearidade). Nosso modelo final agora possui ",
+    n_variaveis_final,
+    " variáveis explicativas, vamos obter os coeficientes desse modelo:"
+  )
+} else {
+  paste0(
+    "Pelo método de AIC, nenhuma variável foi retirada do modelo4 (modelo ajustado após a multicolinearidade). Nosso modelo final possui ",
+    n_variaveis_final,
+    " variáveis explicativas, vamos obter os coeficientes desse modelo:"
+  )
+}
+```
+
+`r frase_aic`
+
+## Obtendo os coeficientes do modelo
+
+```{r coefs_modelo_selecao, echo=FALSE}
+resumo3 = summary(modelo5)
+tabela5 = round(resumo3$coefficients,5)
+tabela6 = round(confint(modelo5, level = 0.95),5)
+
+
+kable(tabela5,caption="Estimativa dos coeficientes e teste de hipóteses") 
+kable(tabela6,caption="Intervalo de confiança dos coeficientes")
+
+```
+
+## Centralização nas médias das variáveis quantitativas
+
+```{r modelo_centralizado, echo=FALSE}
+# termos_final guarda o nome das variáveis que ficaram no modelo final (modelo5)
+# attr(terms(modelo5), "term.labels") devolve esses nomes
+termos_final = attr(terms(modelo5), "term.labels")
+
+# intersect() fica só com os nomes que aparecem nas duas listas
+# variaveis_quanti_final: quantitativas que permaneceram no modelo final
+variaveis_quanti_final = intersect(variaveis_quanti, termos_final)
+
+# variaveis_quali_final: qualitativas que permaneceram no modelo final
+variaveis_quali_final = intersect(variaveis_quali, termos_final)
+
+# Centralização das variáveis quantitativas
+dados_cent = dados %>% #indique o dataframe
+  mutate(
+    across(
+      all_of(variaveis_quanti_final),
+      ~ .x - mean(.x, na.rm = TRUE),
+      .names = "{.col}_cent"
+    )
+  )
+
+# Nomes das variáveis centralizadas
+variaveis_centralizadas = paste0(
+  variaveis_quanti_final,
+  "_cent"
+)
+
+# Fórmula do modelo
+formula_centralizada = reformulate(
+  c(variaveis_centralizadas, variaveis_quali_final), # quantitativas centralizadas + qualitativas do modelo final
+  response = "nota_media" # indique a variavel resposta
+)
+
+# Estimação do modelo
+
+# Obs: 
+
+modelo_cent = lm(
+  formula_centralizada,
+  data = dados_cent
+) # mude o número do modelo se necessario
+
+# Resultados
+resumo4 = summary(modelo_cent) # mude o numero do modelo se necessario
+
+tabela7 = round(
+  resumo4$coefficients,
+  5
+) # mude o numero do resumo se necessario
+
+tabela8 = round(
+  confint(modelo_cent, level = 0.95),
+  5
+) # mude o numero do modelo se necessario
+
+kable(
+  tabela7,
+  caption = "Estimativas dos coeficientes do modelo centralizado"
+)
+
+kable(
+  tabela8,
+  caption = "Intervalos de confiança dos coeficientes do modelo centralizado"
+)
+
+# Médias utilizadas na centralização
+tabela_medias = data.frame(
+  Variavel = variaveis_quanti_final,
+  Media = unname(
+    sapply(
+      dados[variaveis_quanti_final],
+      mean,
+      na.rm = TRUE
+    )
+  )
+) %>%
+  mutate(
+    Media = round(Media, 3)
+  )
+
+kable(
+  tabela_medias,
+  row.names = FALSE,
+  caption = "Médias utilizadas na centralização das variáveis"
+)
+
+```
+
+### Interpretando os coeficientes do modelo final
+
+Equação estimada:
+
+```{r equacao, results='asis', echo=FALSE}
+# coefs_cent guarda os coeficientes do modelo centralizado (o primeiro é o intercepto)
+coefs_cent = coef(modelo_cent)
+
+# medias guarda a média de cada variável quantitativa, com o nome da variável
+medias = setNames(tabela_medias$Media, tabela_medias$Variavel)
+
+# camel() transforma nome_com_underscore em nomeComUnderscore (para a equação)
+camel = function(x) {
+  # strsplit() quebra o nome nos "_"
+  partes = strsplit(x, "_")[[1]]
+  # toupper() deixa a primeira letra maiúscula; substring() separa a primeira letra do resto
+  paste0(partes[1], paste0(toupper(substring(partes[-1], 1, 1)), substring(partes[-1], 2), collapse = ""))
+}
+
+# termos_eq guarda cada termo da equação, já com sinal
+termos_eq = c()
+
+# [-1] pula o intercepto
+for (nome in names(coefs_cent)[-1]) {
+
+  # formatC() escreve o número com 5 casas decimais; abs() tira o sinal (o sinal vai separado)
+  b = formatC(abs(coefs_cent[[nome]]), format = "f", digits = 5)
+  sinal = ifelse(coefs_cent[[nome]] >= 0, "+", "-")
+
+  # grepl() testa se o nome termina em "_cent" (variável quantitativa centralizada)
+  if (grepl("_cent$", nome)) {
+    # sub() tira o "_cent" do final para voltar ao nome original
+    var = sub("_cent$", "", nome)
+    media = formatC(medias[[var]], format = "f", digits = 3)
+    termo = paste0(sinal, " ", b, "(", camel(var), " - ", media, ")")
+  } else {
+    termo = paste0(sinal, " ", b, "(", camel(nome), ")")
+  }
+
+  termos_eq = c(termos_eq, termo)
+}
+
+# a equação começa com o intercepto
+linha = paste0("notaMedia = ", formatC(coefs_cent[["(Intercept)"]], format = "f", digits = 2))
+linhas = c()
+
+# nchar() conta os caracteres; quebra a linha da equação quando ficar muito longa
+for (termo in termos_eq) {
+  if (nchar(linha) + nchar(termo) > 90) {
+    linhas = c(linhas, linha)
+    linha = termo
+  } else {
+    linha = paste(linha, termo)
+  }
+}
+linhas = c(linhas, linha)
+
+# escreve cada linha como uma equação separada
+for (l in linhas) {
+  cat("$$\n", l, "\n$$\n\n", sep = "")
+}
+```
+
+Obs:
+
+1.  Arredondamos a nota média para 2 casas decimais
+
+2.  A interpretação das qualitativas são feitas em relação a categoria de referência
+
+```{r interpretacao_coeficientes, results='asis', echo=FALSE}
+# pvals guarda o valor-p de cada coeficiente do modelo centralizado
+pvals = resumo4$coefficients[, "Pr(>|t|)"]
+
+# --- Textos usados no intercepto (o %s recebe a média da variável) ---
+frase_media = c(
+  pedidos_no_prazo_mes    = "os pedidos entregues no prazo no mês são %s",
+  pedidos_atrasados_mes   = "os pedidos atrasados no mês são %s",
+  pedidos_total_mes       = "os pedidos recebidos pelo app no mês são %s",
+  tempo_preparo_min       = "o tempo médio de preparo é de %s minutos",
+  tempo_total_entrega_min = "o tempo médio entre o pedido e a entrega é de %s minutos",
+  taxa_resposta_chat_pct  = "o percentual de mensagens respondidas em até 5 minutos é de %s%%",
+  meses_na_plataforma     = "o tempo como parceiro do app é de %s meses",
+  ticket_medio            = "o ticket médio é de R\\$ %s"
+)
+
+# --- Textos da categoria de referência de cada qualitativa ---
+frase_ref = c(
+  entrega_propria  = "o restaurante não usa entregadores próprios",
+  promocoes_ativas = "o restaurante não participa das campanhas promocionais do app",
+  tipo_cozinha     = "é um restaurante de comida brasileira",
+  porte            = "o seu porte é pequeno",
+  cidade           = "fica em São Paulo"
+)
+
+# --- Textos usados nos coeficientes das quantitativas ---
+rotulo_quant = c(
+  pedidos_no_prazo_mes    = "Pedidos entregues no prazo no mês",
+  pedidos_atrasados_mes   = "Pedidos atrasados no mês",
+  pedidos_total_mes       = "Pedidos recebidos pelo app no mês",
+  tempo_preparo_min       = "Tempo médio de preparo em minutos",
+  tempo_total_entrega_min = "Tempo médio entre o pedido e a entrega em minutos",
+  taxa_resposta_chat_pct  = "Taxa de respostas de chat em percentual",
+  meses_na_plataforma     = "Meses na plataforma",
+  ticket_medio            = "Ticket médio"
+)
+
+unidade_quant = c(
+  pedidos_no_prazo_mes    = "para cada +1 pedido entregue no prazo no mês",
+  pedidos_atrasados_mes   = "para cada +1 pedido atrasado no mês",
+  pedidos_total_mes       = "para cada +1 pedido recebido pelo app no mês",
+  tempo_preparo_min       = "para cada +1 minuto no tempo médio de preparo",
+  tempo_total_entrega_min = "para cada +1 minuto no tempo médio entre o pedido e a entrega",
+  taxa_resposta_chat_pct  = "para cada 1% a mais na taxa percentual de clientes respondidos em até 5 minutos",
+  meses_na_plataforma     = "para cada +1 mês como parceiro do app",
+  ticket_medio            = "para cada +R\\$ 1 no ticket médio"
+)
+
+# --- Textos usados nos coeficientes das qualitativas (dummies) ---
+rotulo_dummy = c(
+  entrega_propriaSim   = "Para um restaurante que usa entregadores próprios",
+  promocoes_ativasSim  = "Para um restaurante que participa das campanhas promocionais do app",
+  tipo_cozinhaLanches  = "Para um restaurante de lanches",
+  tipo_cozinhaJaponesa = "Para um restaurante de comida japonesa",
+  porteMedio           = "Para um restaurante de porte médio",
+  porteGrande          = "Para um restaurante de grande porte",
+  cidadeCuritiba       = "Para um restaurante em Curitiba",
+  cidadeRecife         = "Para um restaurante em Recife"
+)
+
+comparacao_dummy = c(
+  entrega_propriaSim   = "em relação a um restaurante que não usa entregadores próprios",
+  promocoes_ativasSim  = "em relação a um restaurante que não participa das campanhas promocionais do app",
+  tipo_cozinhaLanches  = "em relação a um restaurante de comida brasileira",
+  tipo_cozinhaJaponesa = "em relação a um restaurante de comida brasileira",
+  porteMedio           = "em relação a um restaurante de pequeno porte",
+  porteGrande          = "em relação a um restaurante de pequeno porte",
+  cidadeCuritiba       = "em relação a um restaurante em São Paulo",
+  cidadeRecife         = "em relação a um restaurante em São Paulo"
+)
+
+# --- Interpretação do intercepto ---
+# sprintf() troca o %s da frase pela média; sapply() faz isso para cada quantitativa do modelo
+pedacos_quant = unname(sapply(variaveis_quanti_final, function(v) {
+  sprintf(frase_media[[v]], formatC(medias[[v]], format = "f", digits = 3))
+}))
+
+# frases das categorias de referência das qualitativas que ficaram no modelo
+pedacos_quali = unname(frase_ref[variaveis_quali_final])
+
+# todas junta as duas listas de frases
+todas = c(pedacos_quant, pedacos_quali)
+
+cat("**Interpretação do intercepto:**\n\n")
+cat(
+  "A nota média estimada do restaurante é ", formatC(coefs_cent[["(Intercept)"]], format = "f", digits = 2),
+  " considerando que ",
+  paste(todas[-length(todas)], collapse = ", "),
+  " e ",
+  todas[length(todas)],
+  ".\n\n",
+  sep = ""
+)
+
+# --- Interpretação dos coeficientes ---
+cat("**Interpretação dos coeficientes:**\n\n")
+
+# nomes_coef guarda o nome dos coeficientes (sem o intercepto)
+nomes_coef = names(coefs_cent)[-1]
+
+for (i in seq_along(nomes_coef)) {
+  nome = nomes_coef[i]
+  b = coefs_cent[[nome]]
+
+  # frase muda conforme o sinal do coeficiente
+  aumento_reducao = ifelse(b >= 0, "um aumento estimado", "uma redução estimada")
+  valor = formatC(abs(b), format = "f", digits = 5)
+
+  # aviso aparece só quando o coeficiente não é significativo a 5%
+  aviso = ifelse(pvals[[nome]] > 0.05, " (esse coeficiente não é estatisticamente significativo a 5%)", "")
+
+  if (grepl("_cent$", nome)) {
+    var = sub("_cent$", "", nome)
+    titulo = paste0(rotulo_quant[[var]], ":")
+    detalhe = paste0("há ", aumento_reducao, " de ", valor, " na nota média ", unidade_quant[[var]])
+  } else {
+    titulo = paste0(rotulo_dummy[[nome]], ":")
+    detalhe = paste0("há ", aumento_reducao, " de ", valor, " na nota média ", comparacao_dummy[[nome]])
+  }
+
+  # recuo do sub-item: precisa acompanhar o tamanho do número ("10.  " é maior que "1.  ")
+  recuo = strrep(" ", nchar(i) + 3)
+
+  cat(i, ".  ", titulo, "\n", sep = "")
+  cat(recuo, "-   ", detalhe, ", mantendo as demais variáveis constantes", aviso, ".\n\n", sep = "")
+}
+```
+
+### Cálculo do R-quadrado
+
+```{r rquadrado, echo=FALSE}
+cat("O valor do R-quadrado AJUSTADO é: ", round(resumo4$adj.r.squared*100,2),"%\n") # atualize o numero do resumo
+
+cat("O valor do R-quadrado é: ", round(resumo4$r.squared*100,2),"%") # atualize o numero do resumo
+```
+
+-   R-quadrado (`r format(round(resumo4$r.squared * 100, 2), decimal.mark = ",", nsmall = 2)`%)
+-   R-quadrado Ajustado (`r format(round(resumo4$adj.r.squared * 100, 2), decimal.mark = ",", nsmall = 2)`%)
+
+Levamos em consideração o valor do r-quadrado ajustado pois ele se ajusta a quantidade de variáveis da base, diferente do r-quadrado comum, que pode aumentar muito apenas pelo fato de termos muitas variáveis na base. Entretanto, os valores não estão muito distantes no nosso caso, então podemos considerar o r-quadrado mesmo.
+
+Esse valor indica que, cerca de `r format(round(resumo4$r.squared * 100, 2), decimal.mark = ",", nsmall = 2)`% da variabilidade da nota média é explicada pelo nosso modelo
+
+### Considere o perfil descrito na tabela abaixo:
+
+| Descrição                                                        | Valor    |
+|-----------------------------------------------|------------------------|
+| Média mensal de pedidos entregues dentro do prazo prometido      | 1.300    |
+| Média mensal de pedidos entregues com atraso                     | 375      |
+| Média mensal de pedidos recebidos pelo app                       | 1.675    |
+| Tempo médio de preparo do pedido (minutos)                       | 22       |
+| Tempo médio entre o pedido e a entrega ao cliente (minutos)      | 45       |
+| Percentual de mensagens de clientes respondidas em até 5 minutos | 85       |
+| Tempo como parceiro do aplicativo (meses)                        | 30       |
+| Valor médio dos pedidos (R\$)                                    | 49       |
+| Restaurante usa entregadores próprios                            | Sim      |
+| Restaurante participa das campanhas promocionais do app          | Nao      |
+| Tipo de cozinha                                                  | Japonesa |
+| Porte do restaurante                                             | Medio    |
+| Cidade                                                           | SaoPaulo |
+
+**Usando o modelo final:**
+
+1.  Estime o valor médio esperado da nota média dada pelos clientes nos últimos 6 meses para esse perfil, com intervalo de confiança de 95%;
+2.  Preveja o valor da nota média dada pelos clientes nos últimos 6 meses para um restaurante específico com esse perfil, com intervalo de predição de 95%.
+3.  Interprete os dois resultados e explique por que os intervalos têm amplitudes diferentes.
+
+## Previsões para o perfil descrito com intervalo de confiança de 95%
+
+```{r previsao_media, echo=FALSE}
+# Perfil do restaurante descrito no enunciado.
+# O perfil traz todas as variáveis, mas o predict() só usa as que estão no modelo final
+# (as retiradas por causa do VIF ou do AIC são ignoradas).
+newdata = data.frame(
+  pedidos_no_prazo_mes = 1300,
+  pedidos_atrasados_mes = 375,
+  pedidos_total_mes = 1675,
+  tempo_preparo_min = 22,
+  tempo_total_entrega_min = 45,
+  taxa_resposta_chat_pct = 85,
+  meses_na_plataforma = 30,
+  ticket_medio = 49,
+  entrega_propria = "Sim",
+  promocoes_ativas = 'Nao',
+  tipo_cozinha = "Japonesa",
+  porte = "Medio",
+  cidade = 'SaoPaulo'
+)
+
+# Estimativa da nota média esperada e intervalo de confiança de 95%
+tabela9 = round(
+  predict(modelo5, newdata, interval = "confidence", level = 0.95),
+  2
+)
+
+kable(
+  tabela9,
+  caption = "Estimativa média e intervalo de confiança de 95%"
+)
+```
+
+**A previsão média responde a seguinte pergunta:**
+
+"Qual é a nota média esperada para todos os restaurante com esse perfil? Ou um grupo de restaurantes com esse perfil"
+
+
+```{r previsao_individual, echo=FALSE}
+# O modelo não centralizado é utilizado para realizar as previsões.
+# Mesmo perfil de cima: o predict() ignora as variáveis que não estão no modelo final.
+newdata = data.frame(
+  pedidos_no_prazo_mes = 1300,
+  pedidos_atrasados_mes = 375,
+  pedidos_total_mes = 1675,
+  tempo_preparo_min = 22,
+  tempo_total_entrega_min = 45,
+  taxa_resposta_chat_pct = 85,
+  meses_na_plataforma = 30,
+  ticket_medio = 49,
+  entrega_propria = "Sim",
+  promocoes_ativas = 'Nao',
+  tipo_cozinha = "Japonesa",
+  porte = "Medio",
+  cidade = 'SaoPaulo'
+)
+
+# Previsão para um restaurante específico e intervalo de predição de 95%
+tabela10 = round(
+  predict(modelo5, newdata, interval = "prediction", level = 0.95),
+  2
+)
+
+kable(
+  tabela10,
+  caption = "Previsão individual e intervalo de predição de 95%"
+)
+```
+
+**A previsão individual responde a seguinte pergunta:**
+
+"Qual nota pode receber um restaurante específico com esse perfil?"
+
+**Por que eles tem amplitudes diferentes?**
+
+1.  O intervalo de confiança considera somente a incerteza ao estimar a nota média dos restaurantes com aquele perfil.
+2.  O intervalo de predição considera essa mesma incerteza mais a variação de um restaurante específico em torno da média. Mesmo dois restaurantes com o mesmo perfil podem ter notas diferentes por fatores não incluídos no modelo. Por isso, o intervalo de predição sempre tende a ser mais amplo que o intervalo de confiança.
+
+**Interpretação do intervalo de confiança:**
+
+-   A nota média estimada para restaurantes com o perfil descrito acima é de `r format(tabela9[1, "fit"], nsmall = 2)`, podendo variar entre `r format(tabela9[1, "lwr"], nsmall = 2)` e `r format(tabela9[1, "upr"], nsmall = 2)` com 95% de confiança.
+
+**Interpretação do intervalo de predição:**
+
+-   A nota média prevista para este restaurante específico com o perfil descrito acima é de `r format(tabela10[1, "fit"], nsmall = 2)`, podendo ficar entre `r format(tabela10[1, "lwr"], nsmall = 2)` e `r format(tabela10[1, "upr"], nsmall = 2)` com 95% de confiança.
+
+## PARTE 2
+
+O objetivo é estimar a probabilidade de receber o selo Super Restaurante no semestre com base nas variáveis explicativas. **Não use a nota média dada pelos clientes nos últimos 6 meses nesta parte.** Considere $\alpha$ = 5%.
+
+Faça:
+
+a)  Obtenha a distribuição percentual dos restaurantes que receberam e que não receberam o selo Super Restaurante no semestre na amostra geral. Em seguida, divida a base em amostra de treino (70%) e amostra de teste (30%), estratificando por essa variável relacionado ao recebimento do selo pelos restaurantes usando set.seed(2026). Confira se as proporções de restaurantes que receberam e que não receberam o selo ficaram parecidas às da amostra geral nas duas amostras (treino e teste). Por fim, retire a variável de identificação dos restaurantes de ambas as amostras (treino e teste).
+
+b)  Na amostra de treino, construa boxplots das variáveis quantitativas por categoria da resposta e gráficos de colunas empilhadas para as qualitativas. Comente quais variáveis parecem diferenciar os três grupos de restaurantes.
+
+c)  Obtenha a matriz de correlações entre as quantitativas e ajuste o modelo logístico preliminar com todas as variáveis explicativas. Calcule o VIF/GVIF. Se houver indícios de multicolinearidade, compare por AIC os modelos sem cada variável candidata, retire uma variável por vez e recalcule o GVIF. Justifique cada retirada.
+
+d)  Aplique o método de seleção de variáveis pelo AIC e apresente o modelo final.
+
+e)  Obtenha as razões de chances e os intervalos de 95% de confiança do modelo final e interprete- os no contexto, mantendo as demais variáveis constantes. Para as quantitativas, use incrementos úteis:
+
+| Descrição | Incremento |
+|------------------------------------|------------------------------------|
+| Média mensal de pedidos entregues dentro do prazo prometido | 100 |
+| Média mensal de pedidos entregues com atraso | 100 |
+| Média mensal de pedidos recebidos pelo app | 100 |
+| Tempo médio de preparo do pedido (minutos) | 5 minutos |
+| Tempo médio entre o pedido e a entrega ao cliente (minutos) | 15 minutos |
+| Percentual de mensagens de clientes respondidas em até 5 minutos | 10% |
+| Tempo como parceiro do aplicativo (meses) | 6 meses |
+| Valor médio dos pedidos (R\$) | R\$30 |
+
+f)  Na amostra de teste, obtenha: matriz de confusão (utilize ponto de corte de 0,50), métricas de desempenho, ponto de corte ótimo pelo índice de Youden, curva ROC, AUC e índice de Gini. Interprete os resultados.
+
+g)  Responda à pergunta gerencial da Parte 2: quais características estão associadas a receber o selo e como a empresa poderia usar o modelo na prática? Discuta as vantagens e desvantagens do ponto de corte escolhido.
+
+```{r config_variaveis2, echo=FALSE}
+variavel_resposta2 = "super_restaurante"
+```
+
+```{r distribuicao, echo=FALSE}
+tabela_distribuicao = dados %>%
+  count(.data[[variavel_resposta2]], name = "Frequencia") %>%
+  mutate(Proporcao = Frequencia / sum(Frequencia)) %>%
+  rename(Categoria = all_of(variavel_resposta2))
+
+kable(
+  tabela_distribuicao,
+  digits = 3,
+  caption = "Distribuição da variável resposta na amostra geral"
+)
+```
+
+## Divisão da amostra de treino e teste
+
+```{r divisao_amostra, echo=FALSE}
+set.seed(2026)
+
+# Dividindo entre treino e teste respeitando a tabela de distribuição (70% dos dados de treino terão a mesmoa proportação da tabela, e 30% dos dados de teste também)
+
+dados_treino = dados %>%
+  group_by(.data[[variavel_resposta2]]) %>%
+  slice_sample(prop = 0.70) %>%
+  ungroup()
+
+dados_teste = dados %>%
+  anti_join(
+    dados_treino %>% select(all_of(variavel_id)),
+    by = variavel_id
+  )
+
+# Função reutilizável para conferir as proporções
+distribuicao_por_amostra = function(base, nome_amostra) {
+  base %>%
+    count(.data[[variavel_resposta2]], name = "Frequencia") %>%
+    mutate(
+      Amostra = nome_amostra,
+      Proporcao = Frequencia / sum(Frequencia)
+    ) %>%
+    rename(Categoria = all_of(variavel_resposta2))
+}
+
+bind_rows(
+  distribuicao_por_amostra(dados_treino, "Treino"),
+  distribuicao_por_amostra(dados_teste, "Teste")
+) %>%
+  kable(digits = 3, caption = "Distribuição por amostra")
+
+```
+
+De acordo com a tabela "Distribuição por amostra" a proporção dos dados de treino são:
+
+-   69,5% Nao e 30,5% Sim
+
+Já a proporção dos dados de teste são:
+
+-   69,6% Nao e 30,4% Sim
+
+Ou seja, a base foi dividida de modo proporcional entre treino e teste.
+
+## Criação de dummies na amostra de treino
+
+```{r dummies_treino, echo=FALSE}
+# Defina as categorias de referencia para cada variável quali
+categorias_referencia = c(
+  entrega_propria = "Nao",
+  promocoes_ativas = "Nao",
+  tipo_cozinha = "Brasileira",
+  porte  = "Pequeno",
+  cidade = "SaoPaulo"
+)
+
+dados_treino = dados_treino %>%
+  mutate(
+    across(
+      all_of(variaveis_quali),
+      ~ relevel(
+        factor(.x),
+        ref = categorias_referencia[[cur_column()]]
+      )
+    ),
+    "{variavel_resposta2}" := factor(
+      .data[[variavel_resposta2]],
+      levels = c("Nao", "Sim") # Segue a regra de primeiro 0 e depois 1
+    )
+  )
+```
+
+## Criação de dummies na amostra de teste
+
+```{r dummies_teste, echo=FALSE}
+dados_teste = dados_teste %>%
+  mutate(
+    across(
+      all_of(variaveis_quali),
+      ~ factor(
+        .x,
+        levels = levels(
+          dados_treino[[cur_column()]]
+        )
+      )
+    ),
+    "{variavel_resposta2}" := factor(
+      .data[[variavel_resposta2]],
+      levels = levels(
+        dados_treino[[variavel_resposta2]]
+      )
+    )
+  )
+```
+
+```{r retirar_id}
+# Retirando a variável de id das amostras
+dados_treino <- dados_treino %>%
+  dplyr::select(-all_of(variavel_id))
+
+# Usamos o -all_of para retirar a variável desejada
+dados_teste <- dados_teste %>%
+  dplyr::select(-all_of(variavel_id))
+```
+
+## Boxplot para variáveis quantitativas
+
+```{r boxplot2}
+dados_quanti_grafico2 = dados_treino %>%
+  select(all_of(c(variavel_resposta2, variaveis_quanti))) %>%
+  pivot_longer(
+    cols = all_of(variaveis_quanti),
+    names_to = "Variavel",
+    values_to = "Valor"
+  )
+
+ggplot(dados_quanti_grafico2,
+       aes(x = .data[[variavel_resposta2]], y = Valor,
+           fill = .data[[variavel_resposta2]])) +
+  geom_boxplot() +
+  facet_wrap(~ Variavel, scales = "free_y") +
+  theme_minimal()
+
+```
+
+#### Interpretação dos Boxplot:
+
+Os restaurantes que possuem o selo "super_restaurante" parecem ter: mais tempo na plataforma, menos pedidos atrasados por mês, mais pedidos entregues no prazo por mês, maior percentual de mensagens de clientes respondidas em até 5minutos, menor tempo médio de preparo em minutos, e menor tempo médio entre o pedido e a entrega.
+
+Já a quantidade de pedidos total por mês e o ticket médio não parecem diferenciar os restaurantes.
+
+### Colunas empilhadas para variáveis qualitativas
+
+```{r coluna_empilhada}
+dados_quali_grafico2 = dados_treino %>%
+  select(all_of(c(variavel_resposta2, variaveis_quali))) %>%
+  pivot_longer(
+    cols = all_of(variaveis_quali),
+    names_to = "Variavel", values_to = "Categoria"
+  ) %>%
+  count(Variavel, Categoria,
+        Resposta = .data[[variavel_resposta2]]) %>%
+  group_by(Variavel, Categoria) %>%
+  mutate(Proporcao = n / sum(n)) %>% ungroup()
+
+
+ggplot(dados_quali_grafico2,
+       aes(Categoria, Proporcao, fill = Resposta)) +
+  geom_col() + facet_wrap(~ Variavel, scales = "free_x")
+
+```
+
+#### Interpretação colunas empilhadas
+
+Já considerando as variáveis **qualitativas**, parece que: ter ou não entregadores própria e o tipo de porte não parece diferenciar os restaurantes que tem o selo "super_restaurante" dos que não tem
+
+Enquanto os restaurantes que tem estão na cidade de Recife, participam de campanhas promocionais do app e, são restaurantes de comida brasileira ou japonesa parecem ter mais possibilidade de terem o selo de "super_restaurante" do que os restaurantes que estão na cidade de São Paulo ou Curitiba, não participam de campanhas promocionais do app e que possuem o tipo de cozinha "lanches" (são lanchonestes)
+
+## Matriz de correlações
+
+```{r correl_grafico2, echo=FALSE}
+dados_correl2 = dados_treino %>%
+  dplyr::select(
+    all_of(variaveis_quanti)
+  )
+
+matriz_correl2 = cor(
+  dados_correl2,
+  use = "pairwise.complete.obs"
+)
+
+corrplot(
+  matriz_correl2,
+  method = "color",
+  type = "upper",
+  order = "hclust",
+  diag = FALSE,
+  tl.col = "black",
+  tl.cex = 0.8,
+  tl.srt = 45
+)
+```
+
+Pelo mapa de correlações, parece haver uma forte correlação entre tempo_preparo_min e tempo_total_entrega_min, e entre pedidos_no_prazo_mes e pedidos_total_mes. A correlação entre pedidos_total_mes e pedidos_atrasados_mes parece ser moderada a fraca.
+
+Para saber os valores das correlações, vamos montar uma tabela com os seus valores:
+
+```{r correl_matriz2, echo=FALSE}
+tabela_correlacoes2 = as.data.frame(as.table(matriz_correl2)) %>%
+  rename(
+    Variavel_1 = Var1,
+    Variavel_2 = Var2,
+    Correlacao = Freq
+  ) %>%
+  filter(
+    as.integer(Variavel_1) < as.integer(Variavel_2)
+  ) %>%
+  arrange(desc(abs(Correlacao)))
+
+kable(
+  tabela_correlacoes2,
+  digits = 3,
+  caption = "Correlações entre os pares de variáveis quantitativas"
+)
+```
+
+## Modelo logístico preliminar
+
+Agora, vamos confirmar a multicolinearidade através do VIF e, para isso, é necessário um modelo preliminar com todas as variáveis:
+
+```{r modelo_preliminar}
+formula_modelo = reformulate(
+  termlabels = c(variaveis_quanti, variaveis_quali),
+  response = variavel_resposta2
+)
+
+# Modelo preliminar
+modelo1 = glm(
+  formula = formula_modelo,
+  data = dados_treino,
+  family = binomial(link = "logit")
+)
+
+tabela_coeficientes = function(modelo) {
+  as.data.frame(coef(summary(modelo))) %>%
+    tibble::rownames_to_column("Termo") %>%
+    dplyr::rename(
+      Estimativa = Estimate,
+      Erro_padrao = `Std. Error`,
+      Estatistica_z = `z value`,
+      Valor_p = `Pr(>|z|)`
+    ) %>%
+    mutate(
+      Estimativa = sprintf("%.6f", Estimativa),
+      Erro_padrao = sprintf("%.6f", Erro_padrao),
+      Estatistica_z = round(Estatistica_z, 3),
+      Valor_p = format.pval(
+        Valor_p,
+        digits = 3,
+        eps = 0.001
+      )
+    )
+}
+
+kable(  tabela_coeficientes(modelo1),  caption = "Modelo logístico preliminar")
+
+```
+
+## GVIF
+
+```{r gvif2, echo=FALSE}
+# Cálculo do GVIF
+resultado_gvif2 = car::vif(modelo1)
+
+# Organização dos resultados
+tabela_gvif2 = resultado_gvif2 %>%
+  as.data.frame() %>%
+  tibble::rownames_to_column("Termo") %>%
+  dplyr::rename(
+    Graus_liberdade = Df,
+    GVIF_ajustado = `GVIF^(1/(2*Df))`
+  )
+
+knitr::kable(
+  tabela_gvif2,
+  digits = 3,
+  col.names = c(
+    "Termo",
+    "GVIF",
+    "Graus de liberdade",
+    "GVIF ajustado"
+  ),
+  caption = "Fatores generalizados de inflação da variância"
+)
+
+
+```
+
+## Gráfico GVIF
+
+```{r graf_gvif2, echo=FALSE}
+# Limite equivalente a VIF = 5
+limite_gvif2 = sqrt(5)
+
+dados_grafico_gvif2 = tabela_gvif2 %>%
+  mutate(
+    Classificacao = if_else(
+      GVIF_ajustado >= limite_gvif2,
+      "GVIF ajustado ≥ 2,24",
+      "GVIF ajustado < 2,24"
+    ),
+    Termo = forcats::fct_reorder(
+      Termo,
+      GVIF_ajustado,
+      .desc = TRUE
+    )
+  )
+
+ggplot(
+  dados_grafico_gvif2,
+  aes(
+    x = Termo,
+    y = GVIF_ajustado,
+    fill = Classificacao
+  )
+) +
+  geom_col(width = 0.65) +
+  geom_text(
+    aes(
+      label = scales::number(
+        GVIF_ajustado,
+        accuracy = 0.01,
+        decimal.mark = ","
+      )
+    ),
+    hjust = -0.15,
+    fontface = "bold",
+    size = 3.5
+  ) +
+  geom_hline(
+    yintercept = limite_gvif2,
+    linetype = "dashed",
+    color = "#B0003A"
+  ) +
+  coord_flip() +
+  scale_fill_manual(
+    values = c(
+      "GVIF ajustado < 2,24" = "#9296A0",
+      "GVIF ajustado ≥ 2,24" = "#B0005A"
+    )
+  ) +
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.12))
+  ) +
+  labs(
+    title = "Fatores Generalizados de Inflação da Variância",
+    subtitle = "O limite 2,24 equivale ao critério VIF = 5",
+    x = NULL,
+    y = "GVIF ajustado",
+    fill = NULL
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    plot.title = element_text(face = "bold"),
+    axis.title.x = element_text(face = "bold"),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+
+```
+
+Pela tabela de GVIF's e pelo gráfico, temos que: "pedidos_atrasados_mes", "tempo_total_entrega_min", "tempo_preparo_min", "pedidos_no_prazo_mes" e "pedidos_total_mes" apresentam multicolinearidade.
+
+## Comparar por AIC os modelos sem a variável candidata
+
+```{r aic_gvif3, echo=FALSE}
+modelo_sem_pedido_atraso = update(
+  modelo1, # atualize o número do modelo
+  . ~ . - pedidos_atrasados_mes
+)
+
+modelo_sem_tmp_entrega = update(
+  modelo1, # atualize o número do modelo
+  . ~ . - tempo_total_entrega_min
+)
+
+modelo_sem_tmp_preparo = update(
+  modelo1, # atualize o número do modelo
+  . ~ . - tempo_preparo_min
+)
+
+modelo_sem_pedido_prazo_mes = update(
+  modelo1, # atualize o número do modelo
+  . ~ . - pedidos_no_prazo_mes
+)
+
+modelo_sem_pedido_total_mes = update(
+  modelo1, # atualize o número do modelo
+  . ~ . - pedidos_total_mes
+)
+
+AIC(
+  modelo1,
+  modelo_sem_pedido_atraso,
+  modelo_sem_tmp_entrega,
+  modelo_sem_tmp_preparo,
+  modelo_sem_pedido_prazo_mes,
+  modelo_sem_pedido_total_mes
+)
+
+```
+
+Ao retirar a variável "pedidos_total_mes", o AIC do modelo 1 (3365.206) foi reduzido para 3363.207.
+
+Logo, deve-se retirar "pedidos_total_mes"
+
+### Retirando "pedidos_total_mes" do modelo
+
+```{r modelo_gvif3, echo=FALSE}
+# Atualizando o modelo
+modelo2 = update( # atualize o número do modelo
+  modelo1, # atualize o número do modelo
+  . ~ . - pedidos_total_mes
+)
+
+# Cálculo do GVIF
+resultado_gvif3 = car::vif(modelo2) # atualize o número do modelo
+
+# Organização dos resultados
+tabela_gvif3 = resultado_gvif3 %>%
+  as.data.frame() %>%
+  tibble::rownames_to_column("Termo") %>%
+  dplyr::rename(
+    Graus_liberdade = Df,
+    GVIF_ajustado = `GVIF^(1/(2*Df))`
+  )
+
+knitr::kable(
+  tabela_gvif3,
+  digits = 3,
+  col.names = c(
+    "Termo",
+    "GVIF",
+    "Graus de liberdade",
+    "GVIF ajustado"
+  ),
+  caption = "Fatores generalizados de inflação da variância do modelo 2" # atualize o número do modelo
+)
+
+```
+
+```{r graf_gvif3, echo=FALSE}
+# Limite equivalente a VIF = 5
+limite_gvif3 = sqrt(5)
+
+dados_grafico_gvif3 = tabela_gvif3 %>%
+  mutate(
+    Classificacao = if_else(
+      GVIF_ajustado >= limite_gvif3,
+      "GVIF ajustado ≥ 2,24",
+      "GVIF ajustado < 2,24"
+    ),
+    Termo = forcats::fct_reorder(
+      Termo,
+      GVIF_ajustado,
+      .desc = TRUE
+    )
+  )
+
+ggplot(
+  dados_grafico_gvif3,
+  aes(
+    x = Termo,
+    y = GVIF_ajustado,
+    fill = Classificacao
+  )
+) +
+  geom_col(width = 0.65) +
+  geom_text(
+    aes(
+      label = scales::number(
+        GVIF_ajustado,
+        accuracy = 0.01,
+        decimal.mark = ","
+      )
+    ),
+    hjust = -0.15,
+    fontface = "bold",
+    size = 3.5
+  ) +
+  geom_hline(
+    yintercept = limite_gvif3,
+    linetype = "dashed",
+    color = "#B0003A"
+  ) +
+  coord_flip() +
+  scale_fill_manual(
+    values = c(
+      "GVIF ajustado < 2,24" = "#9296A0",
+      "GVIF ajustado ≥ 2,24" = "#B0005A"
+    )
+  ) +
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.12))
+  ) +
+  labs(
+    title = "Fatores Generalizados de Inflação da Variância",
+    subtitle = "O limite 2,24 equivale ao critério VIF = 5",
+    x = NULL,
+    y = "GVIF ajustado",
+    fill = NULL
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    plot.title = element_text(face = "bold"),
+    axis.title.x = element_text(face = "bold"),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+
+```
+
+Com a retirada de "pedidos_total_mes" o problema de multicolinearidade não foi resolvido. Logo, devemos analisar a retirada de outra variável do modelo.
+
+```{r aic_gvif4, echo=FALSE}
+modelo_sem_tmp_entrega = update(
+  modelo2, # atualize o número do modelo
+  . ~ . - tempo_total_entrega_min
+)
+
+modelo_sem_tmp_preparo = update(
+  modelo2, # atualize o número do modelo
+  . ~ . - tempo_preparo_min
+)
+
+
+AIC(
+  modelo2,
+  modelo_sem_tmp_entrega,
+  modelo_sem_tmp_preparo
+)
+
+```
+
+Ao retirar a variável "tempo_total_entrega_min", o AIC do modelo 2 (3363.207) foi reduzido para 3361.291.
+
+Logo, deve-se retirar "tempo_total_entrega_min"
+
+### Retirando "tempo_total_entrega_min" do modelo
+
+```{r modelo_gvif4, echo=FALSE}
+# Atualizando o modelo
+modelo3 = update( # atualize o número do modelo
+  modelo2, # atualize o número do modelo
+  . ~ . - tempo_total_entrega_min
+)
+
+# Cálculo do GVIF
+resultado_gvif4 = car::vif(modelo3) # atualize o número do modelo
+
+# Organização dos resultados
+tabela_gvif4 = resultado_gvif4 %>%
+  as.data.frame() %>%
+  tibble::rownames_to_column("Termo") %>%
+  dplyr::rename(
+    Graus_liberdade = Df,
+    GVIF_ajustado = `GVIF^(1/(2*Df))`
+  )
+
+knitr::kable(
+  tabela_gvif4,
+  digits = 3,
+  col.names = c(
+    "Termo",
+    "GVIF",
+    "Graus de liberdade",
+    "GVIF ajustado"
+  ),
+  caption = "Fatores generalizados de inflação da variância do modelo 2" # atualize o número do modelo
+)
+
+```
+
+```{r graf_gvif4, echo=FALSE}
+# Limite equivalente a VIF = 5
+limite_gvif4 = sqrt(5)
+
+dados_grafico_gvif4 = tabela_gvif4 %>%
+  mutate(
+    Classificacao = if_else(
+      GVIF_ajustado >= limite_gvif4,
+      "GVIF ajustado ≥ 2,24",
+      "GVIF ajustado < 2,24"
+    ),
+    Termo = forcats::fct_reorder(
+      Termo,
+      GVIF_ajustado,
+      .desc = TRUE
+    )
+  )
+
+ggplot(
+  dados_grafico_gvif4,
+  aes(
+    x = Termo,
+    y = GVIF_ajustado,
+    fill = Classificacao
+  )
+) +
+  geom_col(width = 0.65) +
+  geom_text(
+    aes(
+      label = scales::number(
+        GVIF_ajustado,
+        accuracy = 0.01,
+        decimal.mark = ","
+      )
+    ),
+    hjust = -0.15,
+    fontface = "bold",
+    size = 3.5
+  ) +
+  geom_hline(
+    yintercept = limite_gvif4,
+    linetype = "dashed",
+    color = "#B0003A"
+  ) +
+  coord_flip() +
+  scale_fill_manual(
+    values = c(
+      "GVIF ajustado < 2,24" = "#9296A0",
+      "GVIF ajustado ≥ 2,24" = "#B0005A"
+    )
+  ) +
+  scale_y_continuous(
+    expand = expansion(mult = c(0, 0.12))
+  ) +
+  labs(
+    title = "Fatores Generalizados de Inflação da Variância",
+    subtitle = "O limite 2,24 equivale ao critério VIF = 5",
+    x = NULL,
+    y = "GVIF ajustado",
+    fill = NULL
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    plot.title = element_text(face = "bold"),
+    axis.title.x = element_text(face = "bold"),
+    panel.grid.major.y = element_blank(),
+    panel.grid.minor = element_blank()
+  )
+
+```
+
+Com a retirada de "tempo_total_entrega_min" o problema de multicolinearidade foi resolvido. Logo, já podemos realizar o método de seleção de variáveis pelo método de AIC para verificar se mais alguma variável deve ser retirada para melhoria do modelo.
+
+## Método de seleção de variáveis pelo AIC
+
+```{r selecao_AIC2, echo=FALSE}
+modelo_base = modelo3 # atualize o número do modelo
+
+modelo_aic = step(
+  modelo_base,
+  direction = "backward",
+)
+
+formula(modelo_aic)
+
+kable(
+  tabela_coeficientes(modelo_aic),
+  caption = "Modelo selecionado pelo AIC"
+)
+
+```
+
+Pelo método de AIC, retiramos as variáveis: "porte", "ticket_medio" e "entrega_propria". Agora podemos construir o modelo final.
+
+As etapas do método de seleção foram:
+
+-   1° etapa: retirada de "porte" que reduzia mais o AIC em relação ao inicial
+
+-   2° etapa: retirada de "ticket_medio" que reduzia mais o AIC em relação ao atual
+
+-   3° etapa: retirada de "entrega_propria" que era a única que reduzia o AIC em relação as demais
+
+Não tivemos mais nenhuma etapa, pois a retirada de qualquer outra variável aumentava o AIC.
+
+## Modelo Final
+
+A equação estimada é:
+
+$$
+superRestaurante = -5.362033 +0.004086(pedidosNoPrazoMes)
+$$
+
+$$
+-0.004460(pedidosAtrasadosMes) - 0.121371(tempoPreparoMin)
+$$
+
+$$
++0.035844(taxaRespostaChatPct) +0.029394(mesesNaPlataforma)
+$$
+
+$$
++ 0.531883(promocoesAtivasSim) -0.531159(tipoCozinhaLanches) 
+$$
+
+$$
++0.348177(tipoCozinhaJaponesa) -0.103034(cidadeCuritiba) +0.501292(cidadeRecife)
+$$
+
+## Razões de chances
+
+Em regressão logística, $\exp(\hat\beta_i)$ é a razão de chances (*odds ratio*, OR) associada à variável, mantendo as demais constantes.
+
+```{r odds_ratios, echo=FALSE}
+ic_wald = confint.default(modelo_aic)  
+
+tabela_or = tibble(   
+  Termo = names(coef(modelo_aic)),   
+  OR = exp(coef(modelo_aic)), # Razão de chances
+  IC_95_inferior = exp(ic_wald[, 1]),   
+  IC_95_superior = exp(ic_wald[, 2]) ) %>%   
+  mutate(across(where(is.numeric), ~ round(.x, 3)))  
+
+tabela_or = tabela_or %>%
+  filter(Termo != "(Intercept)") # O intercepto não é uma razão de chance, então a gente remove ele
+
+kable(tabela_or, caption = "Razões de chances e intervalos de 95%")
+```
+
+```{r incrtementos}
+incrementos2 = c(
+  pedidos_no_prazo_mes = 100,
+  pedidos_atrasados_mes = 100,
+  pedidos_total_mes = 100,
+  tempo_preparo_min = 5,
+  tempo_total_entrega_min = 15,
+  taxa_resposta_chat_pct = 10,
+  meses_na_plataforma = 6,
+  ticket_medio = 30
+)
+
+termos = intersect(names(incrementos2), names(coef(modelo_aic)))
+
+tabela_inc=tibble(
+  Termo = termos,
+  Incremento = unname(incrementos2[Termo]),
+  OR_incremento = exp(coef(modelo_aic)[Termo] * Incremento),
+  Variacao_percentual = 100 * (OR_incremento - 1)
+) %>%
+  mutate(across(where(is.numeric), ~ round(.x, 3)))
+
+kable(
+  tabela_inc,
+  caption = "Tabela automática de incrementos"
+)
+
+```
+
+**Algumas Interpretações:**
+
+Pedidos_no_prazo_mes = 1.505
+
+-   Para cada +100 pedidos entregues no prazo no mês, a chance do restaurante ter o selo de "super_restaurante" é 50,5% maior, mantendo as demais variáveis constantes.
+
+Pedidos_atrasados_mes = 0.640
+
+-   Para cada +100 pedidos atrasados no mês, a chance do restaurante ter o selo de "super_restaurante" é 36,0% menor, mantendo as demais variáveis constantes
+
+Tempo_preparo_min = 0.545
+
+-   Para cada +5 minutos no tempo médio de preparo, a chance do restaurante ter o selo "super_restaurante" é 45,5% menor, mantendo as demais variáveis constantes
+
+Taxa_resposta_chat_pct = 1.431
+
+-   Para cada +10 no percentual de clientes respondidos em até 5min, a chance do restaurante ter o selo "super_restaurante" é 43,1% maior, mantendo as demais variáveis constantes
+
+Meses_na_plataforma = 1.193
+
+-   Para cada +6 meses como parceiro do app, a chance do restaurante ter o selo de "super_restaurante" é 19,3% maior mantendo as demais variáveis constantes
+
+Tipo_cozinhaLanches = 0,588
+
+-   Para restaurantes que possuem o tipo de cozinha lanches, a chance é 41,2% menor de ter o selo de "super_restaurante" do que um restaurante de cozinha brasileira, mantendo as demais variáveis costantes, com 95% de confiança. Podendo variar entre 26,5% e 53%
+
+## Matriz de confusão
+
+```{r matriz_confusao, echo=FALSE}
+# Cálculo das probabilidades de ocorrência na amostra
+dados_teste = dados_teste %>%  
+  mutate(    
+    p_ocorrencia = predict(modelo_aic, newdata = dados_teste, type = "response")  
+  )
+
+# Classificação dos clientes
+ponto_corte = 0.50 # MUDE SE NECESSARIO
+
+dados_teste = dados_teste %>%  
+  mutate(
+    classe_prevista = if_else(p_ocorrencia >= ponto_corte, 1L, 0L),
+    classe_prevista = factor(classe_prevista, levels = c(0, 1))
+  )
+
+
+# Matriz de confusão
+matriz = table(Previsto = dados_teste$classe_prevista,  Real = dados_teste[[variavel_resposta2]])
+
+tab_matriz=cbind(matriz)
+rownames(tab_matriz) = c("Previsto: 0", "Previsto: 1")
+colnames(tab_matriz) = c("Real: Nao", "Real: Sim")
+
+kable(tab_matriz, caption = paste0("Matriz de confusão: ponto de corte = ", scales::percent(ponto_corte, accuracy = 1)))
+
+
+```
+
+Matriz de confusão:
+
+| Valores         | Real: 0 Nao | Real: 1 Sim |
+|-----------------|-------------|-------------|
+| Previsto: 0 Nao | VN          | FN          |
+| Previsto: 1 Sim | FP          | VP          |
+
+### Métricas de desempenho
+
+```{r metricas, echo=FALSE}
+VN = matriz["0", "Nao"]
+FN = matriz["0", "Sim"]
+FP = matriz["1", "Nao"]
+VP = matriz["1", "Sim"]
+
+metricas = tibble(
+  Metrica = c(
+    "Acurácia", "Sensibilidade", "Especificidade",
+    "Precisão (VPP)", "Valor preditivo negativo",
+    "Taxa de falsos positivos", "Taxa de falsos negativos"
+  ),
+  Valor = c(
+    (VP + VN) / sum(matriz),
+    VP / (VP + FN),
+    VN / (VN + FP),
+    VP / (VP + FP),
+    VN / (VN + FN),
+    FP / (FP + VN),
+    FN / (FN + VP)
+  )
+) %>%
+  mutate(Percentual = scales::percent(Valor, accuracy = 0.1))
+
+kable(
+  dplyr::select(metricas, Metrica, Percentual),
+  caption = paste0("Desempenho com ponto de corte = ", scales::percent(ponto_corte, accuracy = 1))
+)
+```
+
+1.  A acurácia é uma das métricas de desempenho do modelo, que é a proporção de acertos:
+
+$$
+Acuracia=\frac{VN+VP}{VN + VP + FP + FN}=\frac{949+215}{1501} = 0,775
+$$
+
+Ou seja, o nosso modelo com ponto de corte de 0,50 obteve 77,5% de acertos de classificação entre todos os restaurantes.
+
+2.  Sensibilidade = % de positivos da amostra que foram corretamente classificados como positivos
+
+$$
+Sensibilidade = \frac{VP}{VP+FN}=\frac{215}{215+242}= 0,470
+$$ Ou seja, apenas 47% dos super_restaurantes foram corretamente classificadas como super_restaurantes.
+
+3.  Especificidade = % de negativos da amostra que foram corretamente classificados como negativos:
+
+$$
+Especificidade = \frac{VN}{VN + FP}=\frac{949}{949+95}= 0,909
+$$ Logo, 90,9% dos restaurantes que não são super_restaurante, foram corretamente classificados como não não super_restaurante.
+
+4.  Precisão (ou valor preditivo positivo - VPP): % de restaurantes classificados como positivos que realmente eram positivos
+
+$$
+VPP = \frac{VP}{VP + FP}=\frac{215}{215+95} = 0,693
+$$ Portanto, 69,3% dos restaurantes que foram classificados como super_restaurante, realmente eram super_restaurante.
+
+5.  Valor preditivo negativo (VPN): % de restaurantes classificados como negativos que realmente eram negativos
+
+$$
+VPN = \frac{VN}{VN + FN}=\frac{949}{949+242}= 0,796
+$$ Portanto, 79,6% dos restaurantes que não eram super_restaurante, foram corretamente classificados como não super_restaurante
+
+6.  Taxa de falsos positivos (TFP): % de restaurantes que não eram super_restaurante mas foram incorretamente classificadas como super_restaurante
+
+$$
+TFP = \frac{FP}{VN + FP}=\frac{95}{949 + 95}= 0,090
+$$ Logo:
+
+$$
+TFP = 1 - Especificidade
+$$ Portanto, 9% dos restaurantes que não eram super_restaurante foram incorretamente classificadas como super_restaurante
+
+7.  Taxa de falsos negativos (TFN): % de restaurantes que eram super_restaurante mas foram incorretamente classificadas como não super_restaurante
+
+$$
+TFN = \frac{FN}{FN + VP} = \frac{242}{242+215}= 0,529
+$$ Logo:
+
+$$
+TFN = 1 - Sensibilidade
+$$
+
+Portanto, 52,9% dos restaurantes que eram super_restaurantes foram incorretamente classificadas como não super_restaurantes.
+
+## Ponto de corte pelo índice de Youden
+
+Uma possível maneira de obter o ponto de corte é através do índice de Youden. Esse índice pode ser utilizado quando a sensibilidade e a especificidade são igualmente importantes.
+
+## Curva ROC e AUC
+
+```{r curva_roc, fig.height=5, fig.width=7, echo=FALSE}
+roc_obj = roc(
+  response = dados_teste[[variavel_resposta2]],
+  predictor = dados_teste$p_ocorrencia,
+  levels = c("Nao", "Sim"),
+  direction = "<",
+  quiet = TRUE
+)
+
+plot(
+  roc_obj,
+  legacy.axes = TRUE,
+  col = "red4",
+  lwd = 3,
+  main = "Curva ROC na amostra de teste"
+)
+
+auc_valor = as.numeric(auc(roc_obj))
+auc_valor
+
+```
+
+Pela AUC = 0,802 temos que o nosso modelo tem 80,2% de capacidade discriminatória (excelente), porém, as métricas de desempenho mostram que o modelo acerta pouco os restaurantes que são super_restaurante.
+
+O índice de Youden é
+
+$$ J = \text{sensibilidade} + \text{especificidade} - 1. $$
+
+```{r youden, echo=FALSE}
+melhor_youden = coords(   
+  roc_obj,   
+  x = "best",   
+  best.method = "youden",   
+  ret = c("threshold", "sensitivity", "specificity"),   
+  transpose = FALSE )  
+
+# Pode haver empate entre pontos de corte igualmente ótimos.
+melhor_youden = melhor_youden[1, , drop = FALSE]
+
+melhor_youden
+```
+
+Pelo índice de Youden, obtivemos que o ponto de corte que maximiza a sensibilidade e a especificidade é 0,346 aproximadamente (ou seja, 34,6%). Utilizando este ponto de corte, a sensibilidade aumenta para 66,5% e a especificidade diminui para 79,4%.
+
+## Índice de Gini
+
+```{r gini, echo=FALSE}
+gini = 2 * auc_valor - 1 
+
+gini
+```
+
+O índice de Gini obtido foi de aproximadamente 0,605 (60,5%), o que indica que o modelo possui uma capacidade discriminatória boa entre restaurantes não super_restaurante e restaurantes super_restaurante.
+
+## Pergunta final:
+
+Quais características estão associadas a receber o selo e como a empresa poderia usar o modelo na prática? Discuta as vantagens e desvantagens do ponto de corte escolhido.
+
+**Características associadas ao selo (demais variáveis constantes):**
+
+-   **Aumentam a chance:** mais pedidos entregues no prazo no mês (+100: chance 50,5% maior), maior taxa de resposta no chat (+10: 43,1% maior), mais tempo na plataforma (+6 meses: 19,3% maior), participar de campanhas promocionais, cozinha japonesa e estar em Recife (em relação às categorias de referência).
+
+-   **Diminuem a chance:** mais pedidos atrasados no mês (+100: chance 36,0% menor), maior tempo de preparo (+5 min: 45,5% menor) e cozinha de lanches (41,2% menor que a brasileira).
+
+Porte, ticket médio e entrega própria foram retirados pelo AIC, então não ajudam a explicar o selo quando as demais variáveis estão no modelo.
+
+De forma geral, o selo está associado à excelência operacional (pontualidade, rapidez e atendimento).
+
+**Uso prático do modelo:** a empresa pode calcular a probabilidade de cada restaurante receber o selo, identificar os que estão próximos do ponto de corte ("probabilidade de receber o selo") e direcionar apoio, treinamento e convites para campanhas a eles. Também pode orientar os parceiros a reduzir atrasos e tempo de preparo e a responder mais rápido o chat, além de acompanhar a probabilidade ao longo do semestre.
+
+**Ponto de corte:**
+
+-   **0,50:** acurácia de 77,5%, especificidade de 90,9% e precisão de 69,3%, com poucos falsos positivos. Entretanto, a sensibilidade é de apenas 47%, ou seja, 53% dos super restaurantes não são identificados.
+
+-   **Youden (aprox: 0,346):** a sensibilidade sobe para 66,5% e a especificidade cai para 79,4%. Identifica mais restaurantes com potencial, ao custo de mais falsos positivos.
+
+**Conclusão:** como abordar um restaurante que não receberia o selo custa pouco e deixar de identificar um que receberia é pior, o corte de Youden é mais adequado.
+
+A AUC de 0,802 e o Gini de 0,605 indicam boa capacidade de discriminação do modelo.

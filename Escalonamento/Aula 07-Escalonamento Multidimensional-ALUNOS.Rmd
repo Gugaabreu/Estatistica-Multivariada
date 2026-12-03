@@ -1,0 +1,2416 @@
+---
+title: "Aula 07 - Escalonamento Multidimensional"
+author: "Estatística Multivariada - ESPM"
+date: "`r format(Sys.Date(), '%d/%m/%Y')`"
+output:
+  pdf_document: default
+  html_document:
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 8,
+  fig.height = 5,
+  dpi = 120
+)
+
+options(
+  scipen = 9999,
+  encoding = "UTF-8"
+)
+
+knitr::opts_knit$set(
+  root.dir = "~/Downloads")
+```
+
+## Escalonamento Multidimensional (MDS)
+
+A técnica empregada para avaliar o posicionamento de uma marca é chamada de escalonamento multidimensional (*multidimensional scaling - MDS*) e pode utilizar dados de preferências ou dados de percepções.
+
+Para entender o posicionamento, a empresa precisa escolher atributos, que são características do seu produto, ou serviço, para tentar reforçar esses elementos na mente dos consumidores.
+
+Um posicionamento é bem-sucedido quando os atributos da marca são difíceis de serem reproduzidos pela concorrência.
+
+A comunicação ocorre de maneira clara e visível e, essa posição única, está bem construída na cabeça dos consumidores, na cabeça dos clientes.
+
+Os dados de percepções podem ser obtidos de maneira direta ou indireta (derivada).
+
+## Abordagem direta
+
+-   Não necessita definir atributos;
+
+-   O critério é influenciado pela marca ou estímulo utilizado;
+
+-   Maior dificuldade de identificar as dimensões no mapa;
+
+-   Um número muito grande de marcas, gera um número demasiado de comparações.
+
+```{r direta, echo=FALSE, fig.align='center'}
+knitr::include_graphics("abordagem_direta.png")
+```
+
+## Abordagem indireta
+
+-   Fácil identificar respondentes com percepções homogêneas;
+
+-   Respondentes podem ser agrupados em função da avaliação dos atributos;
+
+-   Mais fácil de identificar as dimensões do mapa
+
+-   Necessário definir os atributos a avaliar.
+
+```{r indireta, echo=FALSE, out.width="80%", fig.align='center'}
+knitr::include_graphics("abordagem_indireta.png")
+```
+
+## Blind Test
+
+No dia 03/11/2026, vocês foram convidados a provar 5 amostras nomeadas como A, B, C, D e E de diferentes marcas de chocotone.
+
+No momento do teste cego vocês não sabiam qual amostra representava cada marca, mas foram informados de que as marcas participantes eram:
+
+-   A - Casa Suíça
+
+-   B - Visconti
+
+-   C - Seven Boys
+
+-   D - Bauducco
+
+-   E - Qualitá
+
+Os [atributos]{.underline} que vocês avaliaram após provar cada amostra foram:
+
+-   [Maciez]{.underline} (A massa do chocotone é macia.)
+
+-   Quantidade de [gotas]{.underline} de chocolate (Este chocotone apresenta muitas gotas de chocolate.)
+
+-   Sabor [residual]{.underline} (O sabor que permanece na boca aproximadamente 30 segundos após a degustação é agradável.)
+
+-   [Umidade]{.underline} (A massa deste chocotone é úmida.)
+
+-   [Equilíbrio]{.underline} entre sabor da massa e do chocolate (Os sabores da massa e do chocolate são equilibrados.)
+
+-   [Doçura]{.underline} (Este chocotone é doce.)
+
+As respostas foram dadas em uma escala Likert de 1 a 5 (Discordo Totalmente até Concordo Totalmente).
+
+## 1. Verificação e ativação de pacotes
+
+## Instalação e ativação de pacotes
+
+Os pacotes precisam ser instalados apenas uma vez. O primeiro code chunk contém os comandos de instalação, mas não será executado automaticamente durante a compilação do PDF (`eval=FALSE`).
+
+Caso algum pacote ainda não esteja instalado, execute esse chunk manualmente. O segundo code chunk será executado normalmente e fará a ativação dos pacotes.
+
+```{r instalar_pacotes, eval=FALSE}
+############################################
+# Execute este chunk manualmente apenas se #
+# os pacotes ainda nao estiverem instalados #
+############################################
+install.packages(
+  c("tidyverse", "readxl", "scales")
+)
+```
+
+```{r pacotes}
+############################################
+# Ativa os pacotes utilizados nas analises #
+############################################
+library(tidyverse)
+library(readxl)
+library(scales)
+```
+
+## 2. Definindo alguns parâmetros das análises (code chunk "parametros)
+
+No code chunk abaixo, vocês devem informar:
+
+-   arquivo com as respostas do blind test (deixei como `POSICIONAMENTO - MARCAS DE CHOCOTONE (respostas).xlsx` a princípio)
+
+-   nome do arquivo que contém as sequências de consumo das amostras do blind test (deixei como `sequencias_cartoes.csv` a princípio)
+
+Neste code chunk, você também deve decidir se:
+
+-   o escalonamento multidimensional já deve ser executado (`executar_mds = TRUE ou FALSE`)
+
+-   deve-se excluir participantes que repetiram letras das amostras ou deixaram letras faltando (`somente_sequencias_validas = TRUE ou FALSE`)
+
+-   se só entram nas analises pessoas cuja sequência digitada corresponde EXATAMENTE ao CSV dos cartões (`somente_sequencias_iguais_cartao = TRUE ou FALSE`)
+
+```{r parametros}
+##############################################
+# Coloque a exportacao da planilha na pasta  #
+# do projeto e ajuste o nome abaixo.         #
+##############################################
+arquivo = 'POSICIONAMENTO - MARCAS DE CHOCOTONE (respostas).xlsx'  
+
+
+############################################
+# Ative/desative o MDS sem afetar nenhuma  #
+# analise descritiva.                      #
+############################################
+executar_mds = TRUE
+
+#############################################
+# Exclui participantes que repetiram letras # 
+# ou deixaram letras faltando.              #
+#############################################
+somente_sequencias_validas = TRUE
+
+##############################################
+# Opcional: se TRUE, so entram nas analises  # 
+# alunos cuja sequencia digitada corresponde # 
+# EXATAMENTE ao CSV dos cartoes.Em respostas # 
+# de TESTE, deixe FALSE; antes da analise    # 
+# definitiva, recomenda-se TRUE.             #
+##############################################
+somente_sequencias_iguais_cartao = FALSE
+
+##############################################
+# OPCIONAL: preencha com as sequencias reais # 
+# dos cards para checar automaticamente se a # 
+# letra informada bate com a posicao do      #
+# cartao.                                    #
+##############################################
+arquivo_cartoes = 'sequencias_cartoes.csv'
+```
+
+## 3. Indicando as marcas reais de cada amostra (code chunk "gabarito")
+
+Neste code chunk, você deve:
+
+-   preencher as marcas reais no lugar de "NA_character\_" no objeto"marca_real" (no nosso caso, `c("Casa Suíça", "Visconti", "Seven Boys", "Bauducco", "Qualitá")`)
+
+-   preencher as marcas possíveis em "marcas_possiveis" (para este blind test, já deixei preenchido)
+
+-   indicar os números das colunas que contém a pergunta "Qual é a letra da xxx amostra que você provou (indicada no seu cartão)?" em "indices_letras_manual" caso o programa não identifique automaticamente
+
+-   indicar em "atributos" os nomes resumidos dos atributos que foram avaliados (já deixei preenchido como `c('maciez', 'gotas', 'residual', 'umidade','equilibrio', 'docura')`)
+
+-   indicar em "notas" os nomes adicionais de características que devem ser utilizadas nas análises, mas não no MDS (no nosso caso, é a "compra" que avalia a intenção de compra de cada amostra de chocotone)
+
+-   conferir em `padroes_notas` as palavras utilizadas para localizar cada atributo nas perguntas do formulário. Se os atributos do blind test forem diferentes, os nomes e os respectivos padrões devem ser adaptados.
+
+```{r gabarito}
+###########################################
+# GABARITO: so complete quando quiser     #
+# revelar as marcas.                      #
+# NA e proposital: NAO ha uma associacao  #
+# real disponivel antes da degustacao.    #
+###########################################
+gabarito = tibble(
+  letra = c('A', 'B', 'C', 'D', 'E'),
+  marca_real = c("Casa Suíça", "Visconti", "Seven Boys",
+                 "Bauducco", "Qualitá")
+)
+# Digite as cinco marcas na ordem A,B,C,D,E. 
+
+############################################
+# Indicando as marcas utilizadas no blind  #
+############################################
+marcas_possiveis = c('Bauducco', 'Qualitá', 'Seven Boys', 'Visconti', 'Casa Suíça')
+
+#########################################
+# Converte valores ausentes, vazios ou  # 
+# formados apenas por espaços em NA;    #
+# mantém os demais como texto.          #
+#########################################
+gabarito$marca_real = ifelse(
+  is.na(gabarito$marca_real) | trimws(gabarito$marca_real) == '',
+  NA_character_, as.character(gabarito$marca_real)
+)
+
+#############################################
+# Caso os titulos exportados do Forms       # 
+# dificultem o reconhecimento automatico,   #
+# informe aqui os NUMEROS das cinco         #
+# colunas 'Qual e a letra da...'.           #
+# Deixe NULL para detectar automaticamente. #
+#############################################
+indices_letras_manual = NULL  # exemplo: c(10, 18, 26, 34, 42)
+
+#######################################
+# Nomes dos atributos do MDS (nao     #
+# inclui a intencao de compra).       #
+#######################################
+atributos = c('maciez', 'gotas', 'residual', 'umidade','equilibrio', 'docura')
+notas = c(atributos, 'compra')
+
+#######################################
+# Definindo os padrões para procurar  #
+# os atributos nos títulos das        #
+# perguntas do formulário             #
+#######################################
+padroes_notas = c(
+  maciez = "maciez|maci[ao]s?|massa.*maci",
+  gotas = "gotas",
+  residual = paste0(
+    "sabor residual|sabor.*permanece.*boca|",
+    "sabor.*apos.*degustacao|sabor.*apos.*engolir"
+  ),
+  umidade = "umidade|massa.*umida",
+  equilibrio = paste0(
+    "combinam|equilibr|",
+    "combinacao.*massa.*chocolate|",
+    "sabores.*massa.*chocolate"
+  ),
+  docura = "docura|produto.*doce|chocotone.*doce",
+  compra = "compraria|aceitabilidade geral|intencao.*compra"
+)
+```
+
+## 4. Criando funções auxiliares no R
+
+Nos próximos code chunks, serão criadas algumas funções auxiliares no R para ajudar em padronização e limpeza de texto.
+
+## 4.1. Função limpa_texto
+
+Esta função padronizar os textos:
+
+-   garantindo que os valores sejam tratados como texto;
+
+<!-- -->
+
+-   substituindo letras acentuadas por suas versões sem acento
+
+-   convertendo todas as letras para minúsculas
+
+-   eliminando espaços no início e no final e reduzindo espaços internos consecutivos a um único espaço
+
+[Exemplo]{.underline}:
+
+```{r eval=FALSE}
+"  São   PAULO  "  ->  "sao paulo"
+```
+
+```{r limpar_texto}
+limpar_texto = function(x) {
+  x = as.character(x)
+  x = iconv(x, from = '', to = 'ASCII//TRANSLIT', sub = '')
+  x = tolower(x)
+  stringr::str_squish(x)
+}
+```
+
+## 4.2. Função padronizar_marca
+
+Essa função padroniza os nomes das marcas:
+
+-   limpa os textos recebidos;
+
+-   identifica a marca por meio de padrões de texto;
+
+-   devolve o nome da marca com a grafia padronizada;
+
+-   devolve `NA` quando nenhuma marca é reconhecida.
+
+[Exemplo]{.underline}:
+
+```{r eval=FALSE}
+"  SEVEN-BOYS  "
+        |
+        v
+   "seven-boys"       limpar_texto()
+        |
+        v
+   "Seven Boys"       padronizar_marca()
+```
+
+```{r padronizar_marca}
+################################################################
+# Padroniza a escrita das marcas e recupera sua grafia correta #
+# a partir do vetor marcas_possiveis; marcas não reconhecidas  #
+# são transformadas em NA.                                     #
+################################################################
+padronizar_marca = function(x) {
+  chave_x = limpar_texto(x) %>%
+    stringr::str_replace_all("[^a-z0-9]+", " ") %>%
+    stringr::str_squish()
+
+  chave_marcas = limpar_texto(marcas_possiveis) %>%
+    stringr::str_replace_all("[^a-z0-9]+", " ") %>%
+    stringr::str_squish()
+
+  marcas_possiveis[
+    match(chave_x, chave_marcas)
+  ]
+}
+```
+
+## 4.2.1. Padronizando as marcas do gabarito
+
+O code chunk a seguir (`padronizar_marcar_real`) irá padronizar os nomes das marcas preenchidas no gabarito de marcas reais:
+
+```{r padronizar_marca_real}
+###########################################################
+# Mantém os valores ausentes como NA e padroniza os nomes #
+# das marcas preenchidas.                                 #
+###########################################################
+gabarito$marca_real = ifelse(is.na(gabarito$marca_real), NA_character_,
+                             padronizar_marca(gabarito$marca_real))
+```
+
+## 4.2.2. Verificando se o gabarito está completo
+
+Já o code chunk `gabarito_completo` irá verificar se todas estas condições estão atendidas:
+
+-   o gabarito possui exatamente cinco linhas;
+
+-   contém exatamente as letras A, B, C, D e E;
+
+-   nenhuma marca está ausente;
+
+-   as marcas informadas são exatamente as marcas permitidas;
+
+-   as cinco marcas são diferentes, sem repetição.
+
+Emite um aviso quando:
+
+-   o gabarito não está completo ou é inválido;
+
+-   e pelo menos uma marca foi preenchida.
+
+Se todas as marcas estiverem como `NA`, o aviso não será emitido.
+
+Depois disso, uma cópia do gabarito é criada e, se o gabarito não estiver completo, todos os valores da coluna `marca_real` são substituídos por `NA`.
+
+```{r gabarito_completo}
+###########################################
+# Verifica se o gabarito contém as cinco  #
+# letras e as cinco marcas válidas,       #
+# sem valores ausentes ou repetições;     #
+# caso contrário, emite um aviso.         #
+###########################################
+gabarito_completo = nrow(gabarito) == 5 &&
+  setequal(gabarito$letra, LETTERS[1:5]) &&
+  !anyNA(gabarito$marca_real) &&
+  setequal(gabarito$marca_real, marcas_possiveis) &&
+  n_distinct(gabarito$marca_real) == 5
+if (!gabarito_completo && any(!is.na(gabarito$marca_real))) {
+  warning('Gabarito incompleto ou invalido: sera exibido SOMENTE A-E. ',
+          'Complete as 5 marcas sem repeticoes para revelar os nomes.')
+}
+
+###########################################
+# Cria uma cópia do gabarito e oculta os  # 
+# nomes das marcas enquanto ele não       #
+# estiver completo.                       #
+###########################################
+gabarito_exibicao = gabarito
+
+if (!gabarito_completo) {
+  gabarito_exibicao$marca_real[] = NA_character_
+}
+```
+
+## 4.2.3. Criando legendas para os gráficos
+
+O code chunk `legenda` cria o vetor que será utilizado para definir os textos apresentados na legenda dos gráficos.
+
+```{r legenda}
+##########################################
+# Legenda de cada amostra. Cores geradas # 
+# automaticamente pelo ggplot2.          #
+##########################################
+legenda_amostras = if (gabarito_completo) {
+  setNames(
+    gabarito_exibicao$marca_real,
+    gabarito_exibicao$letra
+  )
+} else {
+  setNames(LETTERS[1:5], LETTERS[1:5])
+}
+# A identidade das cores permanece associada as letras A-E, mesmo apos revelar.
+```
+
+## 4.3. Função letra_da_exibicao
+
+Esta função permite que os gráficos mostrem os nomes das marcas depois da revelação, mas continuem utilizando as letras A–E para definir internamente as cores.
+
+Recupera a letra A-E associada a cada marca após a revelação; antes disso, mantém as próprias letras.
+
+```{r letra_da_exibicao}
+##########################################
+# Recupera a letra A-E associada a cada  #
+# marca após a revelação; antes disso,   #
+# mantém as próprias letras.             #
+##########################################
+letra_da_exibicao = function(x) {
+  if (gabarito_completo) {
+    gabarito_exibicao$letra[match(as.character(x), gabarito_exibicao$marca_real)]
+  } else {
+    as.character(x)
+  }
+}
+```
+
+## 4.4. Função escala_fill_amostras
+
+Essa função cria uma escala padronizada de preenchimento (`fill`) para os gráficos do `ggplot2`.
+
+Ela permite que todos os gráficos utilizem:
+
+-   as mesmas categorias A–E;
+
+-   a mesma ordem;
+
+-   cores consistentes;
+
+-   nomes da legenda atualizados após a revelação das marcas.
+
+```{r escala_fill_amostras}
+##########################################
+# Cria uma escala padronizada de         #   
+# preenchimento para manter as cores     #
+# associadas às letras A-E e atualizar   # 
+# os textos da legenda após a revelação. #
+##########################################
+escala_fill_amostras = function(
+    guia = 'legend',
+    presentes = LETTERS[1:5]) {
+  
+  ggplot2::scale_fill_discrete(
+    name = 'Amostra / marca',
+    limits = LETTERS[1:5],
+    breaks = presentes,
+    labels = function(x) unname(legenda_amostras[x]),
+    guide = guia
+  )
+}
+```
+
+## 4.5. Funções para as tabelas de frequência
+
+A função `frequencia()` calcula frequências absolutas e relativas (percentuais). A função `cruzamento()` calcula as frequências e os percentuais dentro de cada grupo.
+
+```{r funcoes_frequencia}
+frequencia = function(dados, variavel, rotulo) {
+  dados %>%
+    filter(!is.na({{ variavel }})) %>%
+    count(categoria = {{ variavel }}, name = "n") %>%
+    mutate(
+      categoria = as.character(categoria),
+      variavel = rotulo,
+      percentual = 100 * n / sum(n)
+    ) %>%
+    select(variavel, categoria, n, percentual)
+}
+
+cruzamento = function(dados, grupo, resposta) {
+  dados %>%
+    filter(!is.na({{ grupo }}), !is.na({{ resposta }})) %>%
+    count(
+      grupo = {{ grupo }},
+      resposta = {{ resposta }},
+      name = "n"
+    ) %>%
+    group_by(grupo) %>%
+    mutate(percentual_no_grupo = 100 * n / sum(n)) %>%
+    ungroup()
+}
+```
+
+## 5. Importação da base de respostas
+
+Os nomes originais das perguntas são preservados através do `.name_repair = "minimal"`, mesmo quando existem títulos longos ou repetidos.
+
+```{r leitura_dados, echo=FALSE}
+# Verifica se o arquivo informado existe
+if (!file.exists(arquivo)) {
+  stop(
+    "Arquivo não encontrado: ", arquivo,
+    "\nConfira o nome do arquivo informado no chunk parametros."
+  )
+}
+
+# Importa as respostas do arquivo Excel
+brutos = readxl::read_excel(
+  arquivo,
+  .name_repair = "minimal"
+)
+
+# Verifica se a planilha possui respostas
+if (nrow(brutos) == 0) {
+  stop("A planilha ainda não possui respostas.")
+}
+
+# Armazena os nomes originais das colunas
+nomes = names(brutos)
+
+# Cria uma versão padronizada dos nomes para localizar as perguntas
+nomes_norm = limpar_texto(nomes)
+
+# Exibe as dimensões da base importada
+tibble(
+  Respostas = nrow(brutos),
+  Colunas = ncol(brutos)
+) %>%
+  knitr::kable(
+    caption = "Dimensões da base importada"
+  )
+```
+
+## 5.1. Identificação automática das perguntas
+
+A função `achar_uma()` procura uma pergunta a partir de um padrão de texto. Ela interrompe a análise quando não consegue identificar de maneira única uma pergunta obrigatória.
+
+```{r identificar_colunas}
+achar_uma = function(padrao, campo, obrigatoria = TRUE) {
+  candidatos = which(
+    stringr::str_detect(nomes_norm, padrao)
+  )
+
+  if (length(candidatos) == 1) {
+    return(candidatos)
+  }
+
+  if (length(candidatos) == 0 && !obrigatoria) {
+    return(NA_integer_)
+  }
+
+  stop(
+    "Não foi possível identificar unicamente o campo: ",
+    campo,
+    ". Correspondências encontradas: ",
+    paste(candidatos, collapse = ", "),
+    ". Confira os títulos das perguntas."
+  )
+}
+
+indice_codigo = achar_uma(
+  "^digite.*codigo.*cartao",
+  "código do cartão"
+)
+
+indice_idade = achar_uma(
+  "qual.*idade",
+  "idade",
+  obrigatoria = FALSE
+)
+
+indice_genero = achar_uma(
+  "qual.*genero",
+  "gênero",
+  obrigatoria = FALSE
+)
+
+indice_costuma = achar_uma(
+  "costuma.*consumir",
+  "hábito de consumo",
+  obrigatoria = FALSE
+)
+
+indice_paladar = achar_uma(
+  "gosta mais de comida|prefere.*doce|doce ou salgado|doces ou salgad",
+  "preferência por doce ou salgado",
+  obrigatoria = FALSE
+)
+
+indice_conhecidas = achar_uma(
+  "quais.*marcas.*(provou|experimentou)",
+  "marcas já provadas",
+  obrigatoria = FALSE
+)
+
+indice_pre_antes = achar_uma(
+  "marca preferida|escolher apenas uma",
+  "marca preferida antes",
+  obrigatoria = FALSE
+)
+
+indice_pre_final = achar_uma(
+  "qual.*amostra.*escolheria|qual.*amostra.*preferida|qual.*cinco amostras.*escolheria",
+  "preferência depois da degustação"
+)
+
+indice_motivos = achar_uma(
+  "quais.*motivos.*escolher|motivos.*amostra",
+  "motivos da escolha",
+  obrigatoria = FALSE
+)
+
+indice_consentimento = achar_uma(
+  "voce sera convidad|aceito participar|concorda em participar",
+  "consentimento",
+  obrigatoria = FALSE
+)
+
+if (!is.null(indices_letras_manual)) {
+  indices_letras = indices_letras_manual
+} else {
+  indices_letras = which(
+    stringr::str_detect(nomes_norm, "letra") &
+      stringr::str_detect(nomes_norm, "amostra") &
+      stringr::str_detect(
+        nomes_norm,
+        "cartao|provou|degust|indicada"
+      )
+  )
+}
+
+if (
+  length(indices_letras) != 5 ||
+  anyDuplicated(indices_letras) ||
+  is.unsorted(indices_letras, strictly = TRUE)
+) {
+  stop(
+    "Não foram identificadas cinco perguntas de letra em ordem. ",
+    "Preencha indices_letras_manual no chunk gabarito."
+  )
+}
+
+```
+
+## 5.2. Identificação dos atributos avaliados
+
+Em cada uma das cinco etapas de degustação, o programa procura a pergunta da letra da amostra e as sete avaliações realizadas pelo participante.
+
+```{r identificar_atributos}
+mapeamento = vector("list", 5)
+
+for (i in 1:5) {
+  inicio = indices_letras[i] + 1L
+
+  fim = if (i < 5) {
+    indices_letras[i + 1L] - 1L
+  } else {
+    indice_pre_final - 1L
+  }
+
+  bloco = seq.int(inicio, fim)
+
+  colunas_bloco = purrr::map_int(
+    names(padroes_notas),
+    function(atributo) {
+      candidatos = bloco[
+        stringr::str_detect(
+          nomes_norm[bloco],
+          padroes_notas[[atributo]]
+        )
+      ]
+
+      if (length(candidatos) != 1) {
+        stop(
+          "O atributo ", atributo,
+          " não foi identificado unicamente no bloco ", i,
+          ". Correspondências: ",
+          paste(candidatos, collapse = ", ")
+        )
+      }
+
+      candidatos
+    }
+  )
+
+  names(colunas_bloco) = names(padroes_notas)
+  mapeamento[[i]] = colunas_bloco
+}
+
+campos_gerais = c(
+  codigo = indice_codigo,
+  idade = indice_idade,
+  genero = indice_genero,
+  costuma = indice_costuma,
+  paladar = indice_paladar,
+  conhecidas = indice_conhecidas,
+  marca_antes = indice_pre_antes,
+  preferencia_final = indice_pre_final,
+  motivos = indice_motivos,
+  consentimento = indice_consentimento
+)
+
+mapa_colunas = bind_rows(
+  tibble(
+    campo = names(campos_gerais),
+    indice = as.integer(campos_gerais)
+  ),
+  purrr::map_dfr(
+    1:5,
+    function(i) {
+      tibble(
+        campo = c(
+          paste0("p", i, "_letra"),
+          paste0(
+            "p", i, "_",
+            names(mapeamento[[i]])
+          )
+        ),
+        indice = c(
+          indices_letras[i],
+          unname(mapeamento[[i]])
+        )
+      )
+    }
+  )
+) %>%
+  mutate(
+    pergunta = if_else(
+      is.na(indice),
+      NA_character_,
+      nomes[indice]
+    )
+  )
+
+mapa_colunas %>%
+  select(campo, indice) %>%
+  knitr::kable(
+    caption = "Colunas identificadas automaticamente"
+  )
+
+pegar = function(indice) {
+  if (length(indice) == 0 || is.na(indice)) {
+    return(rep(NA_character_, nrow(brutos)))
+  }
+
+  brutos[[indice]]
+}
+```
+
+## 6. Organização da base por participante
+
+O objeto `participantes` possui uma linha para cada pessoa que respondeu ao formulário. A posição escolhida depois da degustação é extraída de respostas como “3ª amostra degustada”.
+
+```{r base_participantes}
+participantes = tibble(
+  id_resposta = seq_len(nrow(brutos)),
+  codigo = stringr::str_pad(
+    stringr::str_trim(
+      as.character(pegar(indice_codigo))
+    ),
+    width = 3,
+    pad = "0"
+  ),
+  idade = suppressWarnings(
+    as.numeric(pegar(indice_idade))
+  ),
+  genero = as.character(pegar(indice_genero)),
+  costuma = as.character(
+    pegar(indice_costuma)
+  ),
+  paladar = as.character(
+    pegar(indice_paladar)
+  ),
+  marcas_conhecidas = as.character(
+    pegar(indice_conhecidas)
+  ),
+  marca_preferida_antes = padronizar_marca(
+    pegar(indice_pre_antes)
+  ),
+  preferencia_original = as.character(
+    pegar(indice_pre_final)
+  ),
+  motivos = as.character(pegar(indice_motivos)),
+  consentimento = as.character(
+    pegar(indice_consentimento)
+  )
+)
+
+if (!all(is.na(participantes$consentimento))) {
+  participantes = participantes %>%
+    filter(
+      limpar_texto(consentimento) ==
+        "aceito participar"
+    )
+}
+
+participantes = participantes %>%
+  mutate(
+    posicao_preferida = suppressWarnings(
+      as.integer(
+        stringr::str_extract(
+          preferencia_original,
+          "[1-5]"
+        )
+      )
+    ),
+    codigo = if_else(
+      codigo %in% c("", "NA", "N/A"),
+      NA_character_,
+      codigo
+    )
+  )
+
+participantes %>%
+  select(
+    codigo,
+    idade,
+    genero,
+    costuma,
+    paladar,
+    marca_preferida_antes,
+    posicao_preferida
+  ) %>%
+  head() %>%
+  knitr::kable(
+    caption = "Primeiras linhas da base de participantes"
+  )
+
+```
+
+## 7. Organização das avaliações no formato longo
+
+No objeto `avaliacoes`, cada participante aparece em cinco linhas: uma linha para cada posição da degustação. Esse formato facilita o cálculo de frequências, médias, distâncias e mapas perceptuais.
+
+```{r base_avaliacoes}
+avaliacoes = purrr::map_dfr(
+  1:5,
+  function(i) {
+    colunas = mapeamento[[i]]
+
+    identificacao = tibble(
+      id_resposta = seq_len(nrow(brutos)),
+      posicao = i,
+      letra = toupper(
+        stringr::str_trim(
+          as.character(
+            pegar(indices_letras[i])
+          )
+        )
+      )
+    )
+
+    notas_bloco = purrr::map_dfc(
+      names(colunas),
+      function(nome_nota) {
+        tibble(
+          !!nome_nota := suppressWarnings(
+            as.numeric(
+              pegar(colunas[[nome_nota]])
+            )
+          )
+        )
+      }
+    )
+
+    bind_cols(
+      identificacao,
+      notas_bloco
+    )
+  }
+) %>%
+  semi_join(
+    participantes,
+    by = "id_resposta"
+  ) %>%
+  left_join(
+    participantes %>%
+      select(
+        id_resposta,
+        codigo,
+        costuma,
+        paladar,
+        idade,
+        genero,
+        marca_preferida_antes
+      ),
+    by = "id_resposta"
+  ) %>%
+  left_join(
+    gabarito_exibicao,
+    by = "letra"
+  ) %>%
+  mutate(
+    marca = coalesce(marca_real, letra),
+    notas_preenchidas = rowSums(
+      !is.na(across(all_of(notas)))
+    )
+  )
+
+avaliacoes %>%
+  select(
+    codigo,
+    posicao,
+    letra,
+    marca,
+    all_of(notas)
+  ) %>%
+  head(10) %>%
+  knitr::kable(
+    caption = "Primeiras linhas da base de avaliações"
+  )
+```
+
+## 8. Verificação da qualidade dos dados
+
+Antes das análises, é importante verificar:
+
+-   se cada participante avaliou exatamente as cinco letras;
+-   se existem códigos repetidos;
+-   se a posição preferida foi preenchida corretamente;
+-   se todas as notas foram informadas;
+-   se as letras digitadas correspondem à sequência do cartão recebido.
+
+```{r consistencia_interna}
+consistencia = avaliacoes %>%
+  group_by(id_resposta, codigo) %>%
+  summarise(
+    n_letras_distintas = n_distinct(
+      letra[letra %in% LETTERS[1:5]]
+    ),
+    letras_preenchidas = sum(
+      letra %in% LETTERS[1:5],
+      na.rm = TRUE
+    ),
+    n_avaliacoes_completas = sum(
+      notas_preenchidas == length(notas)
+    ),
+    sequencia_valida =
+      setequal(letra, LETTERS[1:5]) &&
+      length(letra) == 5 &&
+      !anyNA(letra),
+    .groups = "drop"
+  )
+
+codigos_repetidos = participantes %>%
+  filter(!is.na(codigo), codigo != "") %>%
+  count(codigo, name = "quantidade") %>%
+  filter(quantidade > 1)
+
+preferencias_invalidas = participantes %>%
+  filter(is.na(posicao_preferida)) %>%
+  select(codigo, preferencia_original)
+
+avaliacoes_incompletas = avaliacoes %>%
+  filter(notas_preenchidas < length(notas)) %>%
+  select(
+    codigo,
+    posicao,
+    letra,
+    notas_preenchidas
+  )
+
+resumo_consistencia = tibble(
+  Verificacao = c(
+    "Participantes importados",
+    "Sequências internas válidas",
+    "Sequências internas inválidas",
+    "Códigos repetidos",
+    "Preferências finais inválidas",
+    "Avaliações incompletas"
+  ),
+  Quantidade = c(
+    nrow(participantes),
+    sum(consistencia$sequencia_valida),
+    sum(!consistencia$sequencia_valida),
+    nrow(codigos_repetidos),
+    nrow(preferencias_invalidas),
+    nrow(avaliacoes_incompletas)
+  )
+)
+
+knitr::kable(
+  resumo_consistencia,
+  caption = "Verificações internas da base"
+)
+```
+
+## 8.1. Conferência com o arquivo de cartões
+
+O arquivo de cartões deve conter as colunas `codigo`, `p1`, `p2`, `p3`, `p4` e `p5`. A conferência impede que as notas sejam atribuídas a uma marca incorreta quando alguma letra foi digitada errada.
+
+```{r conferencia_cartoes}
+ids_cartao_iguais = integer(0)
+divergencias = tibble()
+comparacao_cartoes = tibble()
+
+if (file.exists(arquivo_cartoes)) {
+  cartoes_brutos = readr::read_csv(
+    arquivo_cartoes,
+    col_types = cols(.default = col_character()),
+    show_col_types = FALSE
+  )
+
+  colunas_cartoes = c(
+    "codigo",
+    paste0("p", 1:5)
+  )
+
+  if (!all(colunas_cartoes %in% names(cartoes_brutos))) {
+    stop(
+      "O arquivo de cartões deve conter as colunas: ",
+      paste(colunas_cartoes, collapse = ", ")
+    )
+  }
+
+  cartoes_brutos = cartoes_brutos %>%
+    mutate(
+      across(
+        all_of(colunas_cartoes),
+        ~ toupper(
+          stringr::str_trim(as.character(.x))
+        )
+      ),
+      codigo = stringr::str_pad(
+        codigo,
+        width = 3,
+        pad = "0"
+      )
+    )
+
+  qualidade_cartoes = cartoes_brutos %>%
+    rowwise() %>%
+    mutate(
+      sequencia_csv_valida =
+        setequal(
+          c_across(all_of(paste0("p", 1:5))),
+          LETTERS[1:5]
+        ) &&
+        !anyNA(
+          c_across(all_of(paste0("p", 1:5)))
+        )
+    ) %>%
+    ungroup()
+
+  if (any(!qualidade_cartoes$sequencia_csv_valida)) {
+    stop(
+      "O arquivo de cartões possui ao menos uma sequência inválida."
+    )
+  }
+
+  cartoes = cartoes_brutos %>%
+    pivot_longer(
+      cols = all_of(paste0("p", 1:5)),
+      names_to = "posicao",
+      values_to = "letra_esperada"
+    ) %>%
+    mutate(
+      posicao = as.integer(
+        stringr::str_extract(posicao, "[1-5]")
+      )
+    )
+
+  divergencias = avaliacoes %>%
+    left_join(
+      cartoes,
+      by = c("codigo", "posicao")
+    ) %>%
+    filter(
+      !is.na(letra_esperada),
+      is.na(letra) | letra != letra_esperada
+    ) %>%
+    select(
+      codigo,
+      posicao,
+      letra_informada = letra,
+      letra_esperada
+    )
+
+  comparacao_cartoes = avaliacoes %>%
+    left_join(
+      cartoes,
+      by = c("codigo", "posicao")
+    ) %>%
+    group_by(id_resposta, codigo) %>%
+    summarise(
+      cartao_igual =
+        n() == 5 &&
+        all(!is.na(letra_esperada)) &&
+        all(!is.na(letra)) &&
+        all(letra == letra_esperada),
+      .groups = "drop"
+    )
+
+  ids_cartao_iguais = comparacao_cartoes %>%
+    filter(cartao_igual) %>%
+    pull(id_resposta)
+
+  resumo_cartoes = tibble(
+    Verificacao = c(
+      "Sequências iguais ao cartão",
+      "Sequências divergentes do cartão",
+      "Posições com letra divergente"
+    ),
+    Quantidade = c(
+      sum(comparacao_cartoes$cartao_igual),
+      sum(!comparacao_cartoes$cartao_igual),
+      nrow(divergencias)
+    )
+  )
+
+  print(
+    knitr::kable(
+      resumo_cartoes,
+      caption = "Conferência das respostas com os cartões"
+    )
+  )
+
+  if (nrow(divergencias) > 0) {
+    print(
+      knitr::kable(
+        divergencias,
+        caption = "Letras diferentes das sequências dos cartões"
+      )
+    )
+  }
+} else if (somente_sequencias_iguais_cartao) {
+  stop(
+    "O filtro de correspondência com os cartões está ativado, ",
+    "mas o arquivo de sequências não foi encontrado."
+  )
+} else {
+  print(
+    knitr::kable(
+      tibble(
+        Observacao = paste(
+          "Arquivo de cartões não encontrado:",
+          arquivo_cartoes
+        )
+      ),
+      caption = "Conferência dos cartões não realizada"
+    )
+  )
+}
+
+```
+
+## 8.2. Definição dos participantes utilizados
+
+Os filtros abaixo utilizam as escolhas feitas no chunk `parametros`. As bases originais permanecem preservadas na memória do R; somente os objetos utilizados nas análises são filtrados.
+
+```{r aplicar_filtros}
+ids_aceitos = participantes$id_resposta
+
+if (somente_sequencias_validas) {
+  ids_validos = consistencia %>%
+    filter(sequencia_valida) %>%
+    pull(id_resposta)
+
+  ids_aceitos = intersect(
+    ids_aceitos,
+    ids_validos
+  )
+}
+
+if (somente_sequencias_iguais_cartao) {
+  ids_aceitos = intersect(
+    ids_aceitos,
+    ids_cartao_iguais
+  )
+}
+
+participantes = participantes %>%
+  filter(id_resposta %in% ids_aceitos)
+
+avaliacoes = avaliacoes %>%
+  filter(id_resposta %in% ids_aceitos)
+
+if (nrow(participantes) == 0) {
+  stop(
+    "Nenhum participante permaneceu depois dos filtros de qualidade."
+  )
+}
+
+tibble(
+  Base = c(
+    "Participantes analisados",
+    "Avaliações analisadas"
+  ),
+  Quantidade = c(
+    nrow(participantes),
+    nrow(avaliacoes)
+  )
+) %>%
+  knitr::kable(
+    caption = "Tamanho das bases depois dos filtros"
+  )
+
+```
+
+## 9. Identificação da amostra escolhida depois da degustação
+
+No formulário, o participante informa a posição da amostra escolhida. O cruzamento com a ordem registrada pelo participante permite recuperar a letra e, quando o gabarito estiver completo, a marca correspondente.
+
+```{r preferencia_depois}
+preferencia_depois = participantes %>%
+  select(
+    id_resposta,
+    posicao_preferida
+  ) %>%
+  left_join(
+    avaliacoes %>%
+      select(
+        id_resposta,
+        posicao,
+        letra,
+        marca,
+        marca_real
+      ),
+    by = c(
+      "id_resposta",
+      "posicao_preferida" = "posicao"
+    )
+  ) %>%
+  rename(
+    letra_preferida = letra,
+    amostra_preferida = marca,
+    marca_preferida_depois = marca_real
+  )
+
+participantes = participantes %>%
+  left_join(
+    preferencia_depois %>%
+      select(
+        id_resposta,
+        letra_preferida,
+        amostra_preferida,
+        marca_preferida_depois
+      ),
+    by = "id_resposta"
+  ) %>%
+  mutate(
+    manteve_preferencia = if_else(
+      !is.na(marca_preferida_antes) &
+        !is.na(marca_preferida_depois),
+      marca_preferida_antes ==
+        marca_preferida_depois,
+      NA
+    )
+  )
+
+participantes %>%
+  select(
+    codigo,
+    marca_preferida_antes,
+    posicao_preferida,
+    letra_preferida,
+    amostra_preferida
+  ) %>%
+  head() %>%
+  knitr::kable(
+    caption = "Identificação da preferência depois da degustação"
+  )
+```
+
+## 10. Perfil dos participantes e preferências
+
+```{r perfil_frequencias}
+perfil_frequencias = bind_rows(
+  frequencia(
+    participantes,
+    genero,
+    "Gênero"
+  ),
+  frequencia(
+    participantes,
+    costuma,
+    "Consome o produto"
+  ),
+  frequencia(
+    participantes,
+    paladar,
+    "Prefere doce/salgado"
+  ),
+  frequencia(
+    participantes,
+    marca_preferida_antes,
+    "Marca preferida antes"
+  ),
+  frequencia(
+    participantes,
+    amostra_preferida,
+    "Amostra preferida depois"
+  )
+)
+
+knitr::kable(
+  perfil_frequencias,
+  digits = 2,
+  col.names = c(
+    "Variável",
+    "Categoria",
+    "Frequência",
+    "Percentual"
+  ),
+  caption = "Perfil e preferências dos participantes"
+)
+```
+
+```{r resumo_idade}
+resumo_idade = participantes %>%
+  summarise(
+    n_validos = sum(!is.na(idade)),
+    media = if (
+      all(is.na(idade))
+    ) NA_real_ else mean(idade, na.rm = TRUE),
+    mediana = if (
+      all(is.na(idade))
+    ) NA_real_ else median(idade, na.rm = TRUE),
+    desvio_padrao = if (
+      sum(!is.na(idade)) >= 2
+    ) sd(idade, na.rm = TRUE) else NA_real_,
+    minimo = if (
+      all(is.na(idade))
+    ) NA_real_ else min(idade, na.rm = TRUE),
+    maximo = if (
+      all(is.na(idade))
+    ) NA_real_ else max(idade, na.rm = TRUE)
+  )
+
+knitr::kable(
+  resumo_idade,
+  digits = 2,
+  caption = "Resumo da idade dos participantes"
+)
+
+```
+
+## 10.1. Marcas já provadas
+
+Essa pergunta admite mais de uma resposta. Por isso, os percentuais das marcas não precisam somar 100%.
+
+```{r marcas_conhecidas}
+conhecimento = participantes %>%
+  select(
+    id_resposta,
+    marcas_conhecidas
+  ) %>%
+  filter(
+    !is.na(marcas_conhecidas),
+    marcas_conhecidas != ""
+  ) %>%
+  tidyr::separate_rows(
+    marcas_conhecidas,
+    sep = ",\\s*"
+  ) %>%
+  mutate(
+    marca = padronizar_marca(
+      marcas_conhecidas
+    )
+  ) %>%
+  filter(!is.na(marca)) %>%
+  distinct(id_resposta, marca) %>%
+  count(marca, name = "n_ja_provaram") %>%
+  mutate(
+    pct_participantes =
+      100 * n_ja_provaram /
+      nrow(participantes)
+  ) %>%
+  arrange(desc(n_ja_provaram))
+
+knitr::kable(
+  conhecimento,
+  digits = 2,
+  col.names = c(
+    "Marca",
+    "Participantes",
+    "% dos participantes"
+  ),
+  caption = "Marcas já provadas pelos participantes"
+)
+```
+
+## 10.2. Preferência antes e depois da degustação
+
+Essa comparação por marca somente pode ser realizada depois que as cinco correspondências do gabarito forem preenchidas corretamente.
+
+```{r preferencia_antes_depois, fig.width=10, fig.height=5}
+if (gabarito_completo) {
+  ranking_antes_depois = bind_rows(
+    participantes %>%
+      filter(!is.na(marca_preferida_antes)) %>%
+      count(
+        marca = marca_preferida_antes,
+        name = "n"
+      ) %>%
+      mutate(momento = "Antes da degustação"),
+    participantes %>%
+      filter(!is.na(marca_preferida_depois)) %>%
+      count(
+        marca = marca_preferida_depois,
+        name = "n"
+      ) %>%
+      mutate(momento = "Depois da degustação cega")
+  ) %>%
+    group_by(momento) %>%
+    mutate(percentual = 100 * n / sum(n)) %>%
+    ungroup()
+
+  print(
+    knitr::kable(
+      ranking_antes_depois,
+      digits = 2,
+      caption = "Preferência por marca antes e depois da degustação"
+    )
+  )
+
+  grafico_ranking = ggplot(
+    ranking_antes_depois,
+    aes(
+      x = marca,
+      y = percentual,
+      fill = marca
+    )
+  ) +
+    geom_col(color = "black") +
+    facet_wrap(~ momento, ncol = 2) +
+    scale_fill_discrete(guide = "none") +
+    labs(
+      title = "Preferência antes e depois da degustação cega",
+      x = NULL,
+      y = "% dos participantes"
+    ) +
+    theme_minimal() +
+    theme(
+      axis.text.x = element_text(
+        angle = 35,
+        hjust = 1
+      )
+    )
+
+  print(grafico_ranking)
+
+# Calcula as mudanças de preferência
+transicao = participantes %>%
+  filter(
+    !is.na(marca_preferida_antes),
+    !is.na(marca_preferida_depois)
+  ) %>%
+  count(
+    marca_preferida_antes,
+    marca_preferida_depois,
+    name = "n"
+  ) %>%
+  tidyr::complete(
+    marca_preferida_antes,
+    marca_preferida_depois = marcas_possiveis,
+    fill = list(n = 0)
+  ) %>%
+  group_by(marca_preferida_antes) %>%
+  mutate(
+    total_marca_antes = sum(n),
+    percentual = 100 * n / total_marca_antes
+  ) %>%
+  ungroup() %>%
+  mutate(
+    marca_preferida_antes = factor(
+      marca_preferida_antes,
+      levels = marcas_possiveis
+    ),
+    marca_preferida_depois = factor(
+      marca_preferida_depois,
+      levels = marcas_possiveis
+    )
+  )
+
+grafico_transicao = ggplot(
+  transicao,
+  aes(
+    x = marca_preferida_antes,
+    y = percentual,
+    fill = marca_preferida_depois
+  )
+) +
+  geom_col(
+    color = "white",
+    linewidth = 0.4
+  ) +
+  geom_text(
+    aes(
+      label = if_else(
+        percentual >= 4,
+        paste0(
+          scales::number(
+            percentual,
+            accuracy = 0.1,
+            decimal.mark = ","
+          ),
+          "%"
+        ),
+        ""
+      )
+    ),
+    position = position_stack(vjust = 0.5),
+    size = 3.2
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, 100, 20),
+    labels = scales::label_percent(
+      scale = 1,
+      accuracy = 1
+    ),
+    expand = expansion(mult = c(0, 0.02))
+  ) +
+  labs(
+    title = "Mudança de preferência após a degustação cega",
+    subtitle = "Cada coluna representa 100% dos participantes que preferiam a marca antes",
+    x = "Marca preferida antes da degustação",
+    y = "% dos participantes",
+    fill = "Marca escolhida depois"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "top",
+    axis.text.x = element_text(
+      angle = 35,
+      hjust = 1
+    )
+  )
+
+print(grafico_transicao)
+} else {
+  print(
+    knitr::kable(
+      tibble(
+        Observacao = paste(
+          "O gabarito ainda não está completo.",
+          "A preferência final será apresentada pelas letras A-E."
+        )
+      ),
+      caption = "Comparação antes e depois"
+    )
+  )
+}
+
+```
+
+## 10.3. Preferência final segundo o perfil
+
+Os percentuais do gráfico são calculados dentro de cada grupo.
+
+```{r preferencia_perfil, fig.width=9, fig.height=5}
+plot_cruzamento = function(tabela, titulo, eixo_x) {
+  tabela = tabela %>%
+    mutate(
+      letra_cor = letra_da_exibicao(resposta)
+    )
+
+  ggplot(
+    tabela,
+    aes(
+      x = grupo,
+      y = n,
+      fill = letra_cor
+    )
+  ) +
+    geom_col(
+      position = "fill",
+      color = "black",
+      linewidth = 0.25
+    ) +
+    escala_fill_amostras(
+      presentes = intersect(
+        LETTERS[1:5],
+        unique(tabela$letra_cor)
+      )
+    ) +
+    scale_y_continuous(
+      labels = scales::percent_format(
+        accuracy = 1
+      )
+    ) +
+    labs(
+      title = titulo,
+      x = eixo_x,
+      y = "% dentro do grupo",
+      fill = "Amostra / marca"
+    ) +
+    theme_minimal()
+}
+
+preferencia_por_paladar = cruzamento(
+  participantes,
+  paladar,
+  amostra_preferida
+)
+
+preferencia_por_consumo = cruzamento(
+  participantes,
+  costuma,
+  amostra_preferida
+)
+
+if (nrow(preferencia_por_paladar) > 0) {
+  print(
+    plot_cruzamento(
+      preferencia_por_paladar,
+      "Escolha final segundo a preferência por doce ou salgado",
+      "Preferência de paladar"
+    )
+  )
+}
+
+if (nrow(preferencia_por_consumo) > 0) {
+  print(
+    plot_cruzamento(
+      preferencia_por_consumo,
+      "Escolha final segundo o hábito de consumo",
+      "Costuma consumir o produto?"
+    )
+  )
+}
+
+```
+
+## 11. Motivos da escolha final
+
+Como cada pessoa pode marcar mais de um motivo, a soma dos percentuais pode ultrapassar 100%.
+
+```{r motivos_escolha, fig.width=9, fig.height=5}
+motivos_longos = participantes %>%
+  select(
+    id_resposta,
+    amostra_preferida,
+    motivos
+  ) %>%
+  filter(!is.na(motivos), motivos != "") %>%
+  separate_rows(motivos, sep = ",\\s*") %>%
+  mutate(motivo = stringr::str_squish(motivos)) %>%
+  filter(motivo != "") %>%
+  distinct(
+    id_resposta,
+    amostra_preferida,
+    motivo
+  )
+
+motivos_gerais = motivos_longos %>%
+  count(motivo, name = "n") %>%
+  mutate(
+    pct_respondentes =
+      100 * n /
+      n_distinct(motivos_longos$id_resposta)
+  ) %>%
+  arrange(desc(n))
+
+knitr::kable(
+  motivos_gerais,
+  digits = 2,
+  col.names = c(
+    "Motivo",
+    "Participantes",
+    "% dos respondentes"
+  ),
+  caption = "Motivos declarados para a escolha final"
+)
+
+if (nrow(motivos_gerais) > 0) {
+  ggplot(
+    motivos_gerais,
+    aes(
+      x = reorder(motivo, pct_respondentes),
+      y = pct_respondentes
+    )
+  ) +
+    geom_col(
+      fill = "#B0003A",
+      color = "black"
+    ) +
+    coord_flip() +
+    labs(
+      title = "Motivos declarados para a escolha final",
+      x = NULL,
+      y = "% dos respondentes"
+    ) +
+    theme_minimal()
+}
+```
+
+## 12. Avaliação dos atributos sensoriais
+
+As notas são organizadas em formato longo para que cada linha represente a avaliação de um atributo de uma amostra.
+
+```{r notas_formato_longo}
+notas_longas = avaliacoes %>%
+  pivot_longer(
+    cols = all_of(notas),
+    names_to = "atributo",
+    values_to = "nota"
+  )
+
+resumo_notas = notas_longas %>%
+  group_by(marca, atributo) %>%
+  summarise(
+    n = sum(!is.na(nota)),
+    media = if (
+      all(is.na(nota))
+    ) NA_real_ else mean(nota, na.rm = TRUE),
+    mediana = if (
+      all(is.na(nota))
+    ) NA_real_ else median(nota, na.rm = TRUE),
+    desvio_padrao = if (
+      sum(!is.na(nota)) >= 2
+    ) sd(nota, na.rm = TRUE) else NA_real_,
+    .groups = "drop"
+  )
+
+knitr::kable(
+  resumo_notas,
+  digits = 2,
+  col.names = c(
+    "Amostra / marca",
+    "Atributo",
+    "n",
+    "Média",
+    "Mediana",
+    "Desvio-padrão"
+  ),
+  caption = "Resumo das avaliações por amostra e atributo"
+)
+
+```
+
+### Distribuição das notas
+
+As médias resumem as avaliações, mas podem esconder diferenças na distribuição. O gráfico abaixo mostra a proporção de cada nota dentro de cada combinação de amostra e atributo.
+
+```{r grafico_likert, fig.width=10, fig.height=7}
+distribuicao_notas = notas_longas %>%
+  filter(!is.na(nota)) %>%
+  count(
+    marca,
+    atributo,
+    nota,
+    name = "n"
+  ) %>%
+  group_by(marca, atributo) %>%
+  mutate(percentual = 100 * n / sum(n)) %>%
+  ungroup()
+
+grafico_likert = distribuicao_notas %>%
+  filter(atributo %in% atributos) %>%
+  mutate(
+    nota = factor(nota, levels = 1:5)
+  ) %>%
+  ggplot(
+    aes(
+      x = marca,
+      y = n,
+      fill = nota
+    )
+  ) +
+  geom_col(
+    position = "fill",
+    color = "black",
+    linewidth = 0.2
+  ) +
+  facet_wrap(~ atributo, ncol = 3) +
+  scale_fill_viridis_d(
+    option = "C",
+    direction = -1
+  ) +
+  scale_y_continuous(
+    labels = scales::percent_format()
+  ) +
+  labs(
+    title = "Distribuição das notas em cada atributo",
+    x = NULL,
+    y = "% das avaliações",
+    fill = "Nota"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(
+      angle = 40,
+      hjust = 1
+    )
+  )
+
+grafico_likert
+```
+
+## 13. Verificação exploratória da ordem de degustação
+
+O gráfico permite verificar se as notas parecem aumentar ou diminuir de acordo com a posição em que a amostra foi provada. Essa análise é exploratória e não comprova, isoladamente, a existência de efeito de ordem.
+
+```{r efeito_ordem, fig.width=10, fig.height=7}
+ordem_notas = notas_longas %>%
+  group_by(posicao, atributo) %>%
+  summarise(
+    n = sum(!is.na(nota)),
+    media = if (
+      all(is.na(nota))
+    ) NA_real_ else mean(nota, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+grafico_ordem = ordem_notas %>%
+  filter(atributo %in% atributos) %>%
+  ggplot(
+    aes(
+      x = posicao,
+      y = media,
+      color = atributo,
+      group = atributo
+    )
+  ) +
+  geom_line(linewidth = 0.7) +
+  geom_point(size = 2) +
+  facet_wrap(~ atributo, ncol = 3) +
+  scale_color_discrete(guide = "none") +
+  scale_x_continuous(breaks = 1:5) +
+  scale_y_continuous(
+    limits = c(1, 5),
+    breaks = 1:5
+  ) +
+  labs(
+    title = "Notas médias segundo a posição da degustação",
+    x = "Posição da amostra",
+    y = "Média da avaliação"
+  ) +
+  theme_minimal()
+
+grafico_ordem
+```
+
+## 14. Preparação dos dados para o MDS
+
+Cada amostra é representada por seu perfil médio nos seis atributos sensoriais. A intenção de compra é calculada separadamente e não participa do cálculo das distâncias.
+
+```{r perfil_medio_mds}
+medias_mds = avaliacoes %>%
+  group_by(marca) %>%
+  summarise(
+    across(
+      all_of(atributos),
+      ~ if (
+        all(is.na(.x))
+      ) NA_real_ else mean(.x, na.rm = TRUE)
+    ),
+    compra_media = if (
+      all(is.na(compra))
+    ) NA_real_ else mean(compra, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  filter(
+    if_all(
+      all_of(atributos),
+      ~ !is.na(.x)
+    )
+  )
+
+knitr::kable(
+  medias_mds,
+  digits = 2,
+  caption = "Perfil médio utilizado no MDS"
+)
+```
+
+## 14.1. Matriz de distâncias euclidianas
+
+Para duas amostras $i$ e $j$, a distância euclidiana entre os perfis médios é:
+
+$$ d_{ij}=\sqrt{\sum_{a=1}^{p}(\bar{x}_{ia}-\bar{x}_{ja})^2} $$
+
+em que $p$ é o número de atributos avaliados. Quanto menor a distância, mais semelhantes são os perfis médios das duas amostras.
+
+```{r matriz_distancias}
+if (
+  nrow(medias_mds) < 3 ||
+  !any(
+    as.numeric(
+      dist(as.matrix(medias_mds[, atributos]))
+    ) > 0
+  )
+) {
+  stop(
+    "Não existem amostras ou variação suficientes para calcular o MDS."
+  )
+}
+
+matriz_atributos = medias_mds %>%
+  select(all_of(atributos)) %>%
+  as.matrix()
+
+rownames(matriz_atributos) = medias_mds$marca
+
+distancias = dist(
+  matriz_atributos,
+  method = "euclidean"
+)
+
+knitr::kable(
+  as.matrix(distancias),
+  digits = 3,
+  caption = "Matriz de distâncias euclidianas entre os perfis médios"
+)
+```
+
+## 15. Escalonamento multidimensional clássico
+
+O MDS representa as distâncias entre as amostras em um espaço com duas dimensões. Amostras próximas no mapa possuem perfis de avaliação semelhantes; amostras distantes apresentam perfis mais diferentes.
+
+```{r ajuste_mds}
+if (executar_mds) {
+  mds = cmdscale(
+    distancias,
+    k = 2,
+    eig = TRUE
+  )
+
+  mapa_mds = tibble(
+    marca = medias_mds$marca,
+    letra = letra_da_exibicao(
+      medias_mds$marca
+    ),
+    Dimensao_1 = mds$points[, 1],
+    Dimensao_2 = mds$points[, 2],
+    compra_media = medias_mds$compra_media
+  )
+
+  distancias_originais = as.matrix(distancias)
+  distancias_mapa = as.matrix(
+    dist(mds$points)
+  )
+
+  stress_normalizado = sqrt(
+    sum(
+      (
+        distancias_originais[
+          upper.tri(distancias_originais)
+        ] -
+        distancias_mapa[
+          upper.tri(distancias_mapa)
+        ]
+      )^2
+    ) /
+    sum(
+      distancias_originais[
+        upper.tri(distancias_originais)
+      ]^2
+    )
+  )
+
+  autovalores_positivos = mds$eig[
+    mds$eig > 0
+  ]
+
+  variancia_dimensoes = tibble(
+    Dimensao = c("Dimensão 1", "Dimensão 2"),
+    Autovalor = mds$eig[1:2],
+    Percentual =
+      100 * mds$eig[1:2] /
+      sum(autovalores_positivos),
+    Percentual_acumulado = cumsum(
+      100 * mds$eig[1:2] /
+      sum(autovalores_positivos)
+    )
+  )
+
+  print(
+    knitr::kable(
+      variancia_dimensoes,
+      digits = 2,
+      caption = "Representação das distâncias pelas dimensões"
+    )
+  )
+
+  print(
+    knitr::kable(
+      tibble(
+        Medida = "Stress normalizado",
+        Valor = stress_normalizado
+      ),
+      digits = 4,
+      caption = "Qualidade da representação bidimensional"
+    )
+  )
+}
+```
+
+O stress compara as distâncias originais com as distâncias reproduzidas no mapa. Valores menores indicam uma representação mais fiel. A interpretação deve considerar conjuntamente o stress, os percentuais das dimensões e a coerência substantiva do mapa.
+
+## 15.1. Mapa perceptual
+
+O tamanho do ponto representa a intenção média de compra. Ela é mostrada como informação suplementar e não altera a posição das amostras.
+
+```{r mapa_mds, fig.width=9, fig.height=7}
+if (executar_mds) {
+  grafico_mds = ggplot(
+    mapa_mds,
+    aes(
+      x = Dimensao_1,
+      y = Dimensao_2,
+      label = marca
+    )
+  ) +
+    geom_hline(
+      yintercept = 0,
+      color = "grey80"
+    ) +
+    geom_vline(
+      xintercept = 0,
+      color = "grey80"
+    ) +
+    geom_point(
+      aes(
+        size = compra_media,
+        fill = letra
+      ),
+      shape = 21,
+      color = "black"
+    ) +
+    geom_text(
+      vjust = -1,
+      check_overlap = TRUE
+    ) +
+    escala_fill_amostras() +
+    scale_size_continuous(
+      range = c(3, 8)
+    ) +
+    coord_equal() +
+    labs(
+      title = "Mapa perceptual das amostras",
+      subtitle = "Tamanho do ponto = intenção média de compra",
+      x = "Dimensão 1",
+      y = "Dimensão 2",
+      size = "Compra média"
+    ) +
+    theme_minimal() +
+    theme(legend.position = "bottom")
+
+  print(grafico_mds)
+}
+```
+
+## 15.2. Vetores suplementares dos atributos
+
+O MDS não produz cargas fatoriais como a análise de componentes principais. As setas abaixo são suplementares: mostram a direção em que cada atributo tende a aumentar, sem participar do cálculo das posições das marcas.
+
+```{r vetores_suplementares, fig.width=10, fig.height=8}
+if (executar_mds) {
+
+  # Cria os nomes que serão apresentados no gráfico
+  rotulos_atributos = setNames(
+    stringr::str_to_sentence(
+      stringr::str_replace_all(
+        atributos,
+        "_",
+        " "
+      )
+    ),
+    atributos
+  )
+
+  # Acrescenta ao mapa as médias dos atributos
+  dados_vetores = mapa_mds %>%
+    left_join(
+      medias_mds %>%
+        select(
+          marca,
+          all_of(atributos)
+        ),
+      by = "marca"
+    )
+
+  # Estima a direção de cada atributo no mapa
+  vetores = purrr::map_dfr(
+    atributos,
+    function(atributo_atual) {
+
+      valores = dados_vetores[[atributo_atual]]
+
+      # Ignora atributos sem observações suficientes
+      # ou sem variação
+      if (
+        sum(is.finite(valores)) < 4 ||
+        !is.finite(
+          sd(valores, na.rm = TRUE)
+        ) ||
+        sd(valores, na.rm = TRUE) < 1e-12
+      ) {
+        return(tibble())
+      }
+
+      # Padroniza os valores do atributo
+      valores_padronizados = as.numeric(
+        scale(valores)
+      )
+
+      # Relaciona o atributo com as duas dimensões
+      ajuste_vetor = lm(
+        valores_padronizados ~
+          Dimensao_1 + Dimensao_2,
+        data = dados_vetores
+      )
+
+      coeficientes = coef(ajuste_vetor)
+
+      # Ignora resultados que não puderam ser estimados
+      if (
+        length(coeficientes) < 3 ||
+        any(
+          !is.finite(
+            coeficientes[2:3]
+          )
+        )
+      ) {
+        return(tibble())
+      }
+
+      tibble(
+        atributo = atributo_atual,
+        vetor_x = unname(
+          coeficientes[2]
+        ),
+        vetor_y = unname(
+          coeficientes[3]
+        ),
+        R2 = summary(
+          ajuste_vetor
+        )$r.squared
+      )
+    }
+  )
+
+  # Continua somente se ao menos um vetor
+  # tiver sido calculado
+  if (nrow(vetores) > 0) {
+
+    # Maior distância das marcas em relação
+    # à origem do mapa
+    raio_pontos = max(
+      sqrt(
+        mapa_mds$Dimensao_1^2 +
+          mapa_mds$Dimensao_2^2
+      ),
+      na.rm = TRUE
+    )
+
+    # Maior comprimento original dos vetores
+    raio_vetores = max(
+      sqrt(
+        vetores$vetor_x^2 +
+          vetores$vetor_y^2
+      ),
+      na.rm = TRUE
+    )
+
+    # Ajusta o comprimento das setas
+    # ao tamanho do mapa
+    fator = if (
+      raio_pontos > 0 &&
+        raio_vetores > 0
+    ) {
+      0.85 * raio_pontos /
+        raio_vetores
+    } else {
+      1
+    }
+
+    # Calcula as coordenadas finais das setas
+    # e as posições dos respectivos nomes
+    vetores = vetores %>%
+      mutate(
+        x_final = vetor_x * fator,
+        y_final = vetor_y * fator,
+
+        rotulo = unname(
+          rotulos_atributos[
+            atributo
+          ]
+        ),
+
+        x_rotulo = x_final * 1.16,
+        y_rotulo = y_final * 1.16,
+
+        # Afasta Umidade de Maciez
+        x_rotulo = if_else(
+          atributo == "umidade",
+          x_rotulo - 0.12,
+          x_rotulo
+        ),
+
+        y_rotulo = if_else(
+          atributo == "umidade",
+          y_rotulo + 0.08,
+          y_rotulo
+        )
+      )
+
+    # Apresenta os resultados numéricos
+    print(
+      knitr::kable(
+        vetores %>%
+          select(
+            atributo,
+            vetor_x,
+            vetor_y,
+            R2
+          ),
+        digits = 3,
+        caption =
+          "Vetores suplementares dos atributos"
+      )
+    )
+
+    # Constrói o mapa perceptual
+    grafico_mds_vetores = ggplot() +
+
+      geom_hline(
+        yintercept = 0,
+        color = "grey80"
+      ) +
+
+      geom_vline(
+        xintercept = 0,
+        color = "grey80"
+      ) +
+
+      # Setas dos atributos
+      geom_segment(
+        data = vetores,
+        aes(
+          x = 0,
+          y = 0,
+          xend = x_final,
+          yend = y_final,
+          color = rotulo
+        ),
+        arrow = grid::arrow(
+          length = grid::unit(
+            0.20,
+            "cm"
+          )
+        ),
+        linewidth = 0.9
+      ) +
+
+      # Nomes dos atributos
+      geom_text(
+        data = vetores,
+        aes(
+          x = x_rotulo,
+          y = y_rotulo,
+          label = rotulo,
+          color = rotulo
+        ),
+        show.legend = FALSE,
+        check_overlap = FALSE,
+        size = 3.7
+      ) +
+
+      # Pontos correspondentes às marcas
+      geom_point(
+        data = mapa_mds,
+        aes(
+          x = Dimensao_1,
+          y = Dimensao_2,
+          fill = letra,
+          size = compra_media
+        ),
+        shape = 21,
+        color = "black"
+      ) +
+
+      # Nomes das marcas
+      geom_text(
+        data = mapa_mds,
+        aes(
+          x = Dimensao_1,
+          y = Dimensao_2,
+          label = marca
+        ),
+        vjust = -1,
+        check_overlap = TRUE
+      ) +
+
+      escala_fill_amostras() +
+
+      scale_color_discrete(
+        name = "Atributos"
+      ) +
+
+      scale_size_continuous(
+        range = c(3, 8),
+        name = "Compra média"
+      ) +
+
+      coord_equal(
+        clip = "off"
+      ) +
+
+      scale_x_continuous(
+        expand = expansion(
+          mult = 0.28
+        )
+      ) +
+
+      scale_y_continuous(
+        expand = expansion(
+          mult = 0.28
+        )
+      ) +
+
+      labs(
+        title =
+          "Mapa perceptual com vetores suplementares",
+        subtitle = paste(
+          "As setas mostram a direção de associação",
+          "dos atributos"
+        ),
+        x = "Dimensão 1",
+        y = "Dimensão 2"
+      ) +
+
+      theme_minimal() +
+
+      theme(
+        legend.position = "bottom"
+      )
+
+    print(grafico_mds_vetores)
+  }
+}
+```
+
+Interpretação
+
+1.  Casa suiça e qualitá estão totalmente opostas a qualquer seta:
+
+    Umidade, maciez e gotas crescem para a direita e elas estão para a esquerda
+
+    Doçura e resíduo para baixo e elas estão para cima e, equilibrio para a esquerda e um pouco para baixo e elas estão opostas também
+
+2.  Seven boys está no início das setas, logo está na média para todos tecnicamente
+
+3.  Bauducco está ligada a percepções de melhor umidade maciez e gotas
+
+4.  Visconti está ligada a uma doçura maior e sabor residual mais agradável
+
+## 16. Orientações para a interpretação
+
+-   Pontos próximos representam amostras com perfis médios semelhantes nos atributos considerados.
+-   Pontos distantes representam perfis de percepção mais diferentes.
+-   A proximidade de uma amostra com a direção de uma seta sugere associação com valores maiores daquele atributo.
+-   O comprimento das setas foi ajustado apenas para facilitar a visualização e não deve ser interpretado como uma medida direta de importância.
+-   Os vetores são suplementares e não determinam as coordenadas das amostras.
+-   As conclusões se referem à amostra de participantes analisada e aos atributos incluídos no estudo.
+-   Com amostras pequenas, comparações entre subgrupos devem ser tratadas como exploratórias.
+
+## 17. Resumo da análise
+
+```{r resumo_final}
+resumo_final = tibble(
+  Indicador = c(
+    "Participantes analisados",
+    "Avaliações analisadas",
+    "Sequências internas inválidas",
+    "Códigos repetidos",
+    "Avaliações incompletas",
+    "Gabarito de marcas completo",
+    "Filtro de correspondência exata com o cartão"
+  ),
+  Resultado = c(
+    nrow(participantes),
+    nrow(avaliacoes),
+    sum(!consistencia$sequencia_valida),
+    nrow(codigos_repetidos),
+    nrow(avaliacoes_incompletas),
+    if_else(gabarito_completo, "Sim", "Não"),
+    if_else(
+      somente_sequencias_iguais_cartao,
+      "Ativado",
+      "Desativado"
+    )
+  )
+)
+
+knitr::kable(
+  resumo_final,
+  caption = "Resumo das bases e dos controles de qualidade"
+)
+```

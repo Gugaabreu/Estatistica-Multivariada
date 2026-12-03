@@ -1,0 +1,661 @@
+---
+title: "Aula 04 - Exemplo 2 - ALUNOS"
+author: "Estatística Multivariada - ESPM"
+date: "2026-09-07"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+options(encoding = "UTF-8")
+
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.align = "center",
+  out.width = "90%"
+)
+options(scipen = 9999)
+```
+
+## Objetivo da análise
+
+Queremos identificar características **associadas** à propensão de churn e avaliar se um modelo de regressão logística binária consegue discriminar clientes que permanecem daqueles que desistem.
+
+> A regressão logística identifica associações e produz probabilidades previstas. Sozinha, ela não demonstra que uma característica causa o churn.
+
+```{r leitura_dados, include=FALSE}
+library(tidyverse)
+library(readxl)
+library(knitr)
+library(pROC)
+
+setwd("~/Downloads")
+
+dados_treino = read_excel("churn.xlsx", sheet = "churn-treino") %>%
+  dplyr::select(-customerID)
+
+dados_teste = read_excel("churn.xlsx", sheet = "churn-teste") %>%
+  dplyr::select(-customerID)
+```
+
+A base contém **4.698 clientes na amostra de treino** e **2.334 na amostra de teste**.
+
+## Codificação das variáveis
+
+-   `Gender`: masculino = 1; feminino = 0;
+-   `Dependents`, `PhoneService` e `StreamingTV`: sim = 1; não = 0;
+-   serviço de internet: `DSL` e `Fiber optic`; referência = sem internet;
+-   contrato: `Month-to-month` e `One year`; referência = contrato de dois anos;
+-   pagamento: `Electronic check`, `Mailed check` e `Bank transfer (automatic)`; referência = cartão de crédito automático;
+-   `Churn`: sim = 1; não = 0.
+
+## Análise descritiva
+
+Para comparar as proporções de churn entre as categorias, podemos organizar todas as variáveis em formato longo e produzir um único conjunto de gráficos.
+
+```{r descritiva, fig.height=8, fig.width=10, echo=FALSE}
+# Informações que devem ser adaptadas à base analisada
+variavel_resposta = "Churn"
+
+cores_resposta = c(
+  "0" = "darkgreen",
+  "1" = "red"
+)
+
+rotulos_resposta = c(
+  "0" = "Não",
+  "1" = "Sim"
+)
+
+# Identificando as variáveis explicativas
+variaveis_explicativas = setdiff(
+  names(dados_treino),
+  variavel_resposta
+)
+
+# Preparando os dados para os gráficos
+dados_grafico = dados_treino %>%
+  pivot_longer(
+    cols = all_of(variaveis_explicativas),
+    names_to = "variavel",
+    values_to = "categoria",
+    values_transform = list(categoria = as.character)
+  ) %>%
+  mutate(
+    resposta = .data[[variavel_resposta]]
+  ) %>%
+  count(
+    variavel,
+    categoria,
+    resposta
+  ) %>%
+  group_by(
+    variavel,
+    categoria
+  ) %>%
+  mutate(
+    proporcao = n / sum(n)
+  ) %>%
+  ungroup()
+
+# Construindo os gráficos
+ggplot(
+  dados_grafico,
+  aes(
+    x = factor(categoria),
+    y = proporcao,
+    fill = factor(resposta)
+  )
+) +
+  geom_col() +
+  facet_wrap(
+    ~ variavel,
+    scales = "free_x"
+  ) +
+  scale_y_continuous(
+    labels = scales::label_percent()
+  ) +
+  scale_fill_manual(
+    values = cores_resposta,
+    labels = rotulos_resposta,
+    name = variavel_resposta
+  ) +
+  labs(
+    x = "Categoria",
+    y = "Proporção"
+  ) +
+  theme_minimal() +
+  theme(
+    legend.position = "top"
+  )
+```
+
+Podemos observar que alguma características observadas dos clientes e dos serviços contratados podem ajudar na previsão do churn (cancelamento):
+
+-   As características que parecem ajudar mais nessa previsão parecem ser tipo de contrato (observamos que aproximadamente 45% dos que tem plano mensal e apenas 10% dos que tem plano anual cancelaram o serviço), forma de pagamento (temos aproximadamente 47% dos que pagam com cheque eletrônico e 20% dos que pagam com transferência bancária e com mailed check cancelaram o serviço)
+
+-   Já gênero, pessoas que assinam streaming TV e pessoas que tem serviço de telefone não parecem diferenciar os que cancelaram dos que não cancelaram.
+
+### Algumas interpretações (1 por 1):
+
+12% das pessoas que pagam com transferência bancária cancelam o plano enquanto 25% das pessoas que não pagam com transferência bancária cancelam o plano. Existe uma diferença de 13% a mais de cancelamento para as pessoas que não em comparação as que pagam
+
+27% das pessoas que não tem dependentes cancelam o plano enquanto 12% das pessoas que tem dependentes cancelam o plano, há um aumento de 15% a mais de cancelamento para as pessoas que não tem dependentes em relação as que tem
+
+27% das pessoas que não possuem o serviço de DSL cancelam o plano enquanto 14% das pessoas que possuem o serviço de DSL cancelam o plano, há um aumento de 13% a mais de cancelamento para as pessoas que não possuem o serviço de DSL em relação a que possuem
+
+12% das pessoas que não pagam com cheque eletronico cancelam o plano, enquanto 47% das pessoas que pagam com cheque eletronico cancelam o plano, existe um aumento de 35% de cancelamento para as pessoas que pagam com cheque eletronico em relação as pessoas que não pagam com cheque eletronico
+
+## Modelo logístico preliminar
+
+Inicialmente, vamos ajustar um modelo com TODAS as variáveis explicativas para avaliar se todas parecem contribuir para prever a probabilidade de churn:
+
+```{r modelo_preliminar,echo=FALSE}
+modelo1 = glm( # Glm -> modelo linear generalizado
+  Churn ~ .,
+  data = dados_treino,
+  family = binomial(link = "logit") # Regressão logística
+)
+
+tabela_coeficientes = function(modelo) {
+  as.data.frame(coef(summary(modelo))) %>%
+    rownames_to_column("Termo") %>%
+    rename( # Renomear para português
+      Estimativa = Estimate,
+      Erro_padrao = `Std. Error`,
+      Estatistica_z = `z value`,
+      Valor_p = `Pr(>|z|)`
+    ) %>%
+    mutate(
+      across(c(Estimativa, Erro_padrao, Estatistica_z), ~ round(.x, 3)), # Formatar o valor p para não ficar totalmente zerado, mas ainda assim, informar que é um valor muito pequeno caso seja
+      Valor_p = format.pval(Valor_p, digits = 3, eps = 0.001)
+    )
+}
+
+kable(
+  tabela_coeficientes(modelo1),
+  caption = "Modelo logístico preliminar"
+)
+```
+
+Avaliando os valores-p, notamos que os valores de "Gender" e de "Bank transfer" são superiores a 5% $(\alpha)$, ou seja, não rejeitaríamos $H_0$. Neste caso, temos evidências de que a chance de churn não parece diferer entre homens e mulheres e, também, entre quem usa transferência bancária e cartão de crédito (referência) como forma de pagamento.
+
+Portanto, vamos realizar o método de seleção de variáveis pelo AIC para verificar se devemos retirar alguma variável do modelo.
+
+Obs: quando estamos fazendo o modelo, estamos lidando com a referência, então a variável de transferência bancária tem como referência o cartão de crédito. Então devemos citar que não difere para quem usa transferência bancária e cartão de crédito como forma de pagamento
+
+## Seleção pelo AIC
+
+```{r modelo_aic, echo=FALSE}
+modelo_aic = step(modelo1, direction = "backward")  
+
+formula(modelo_aic)  
+
+kable(   tabela_coeficientes(modelo_aic),   caption = "Modelo selecionado pelo AIC" )
+```
+
+As etapas do método de seleção foram:
+
+-   1° etapa: retirada de "Gender" que reduzia mais o AIC em relação ao inicial
+
+-   2° etapa: retirada de "Bank transfer" que era a única que reduzia o AIC em relação ao inicial desta etapa.
+
+Não tivemos mais nenhuma etapa, pois a retirada de qualquer outra variável aumentava o AIC.
+
+**OBSERVAÇÃO**: Notem que "Bank transfer" é uma das categorias de diversas formas de pagamento e a rigor não deveríamos eliminar uma categoria apenas. **Por que isso aconteceu?**
+
+Como as dummies foram criadas antes no Excel, ao ajustar o modelo no R, ele não sabe que "Bank transfer" é uma categoria de uma variável de forma de pagamento (ele entende como uma variável isolada). **O que seria correto?** Criar as dummies no R!
+
+## Modelo Final
+
+A equação estimada é:
+
+$$
+Log(\frac{P(Churn)}{P(Não Churn)}) = -4.358 - 0.289Dependents -0.410PhoneService +
+$$
+
+$$
+0.174StreamingTV + 0.631DSL + 1.625Fiber optic + 2.865MonthToMonth +
+$$
+
+$$
+1.369One year + 0.673Eletronic check + 0.334Mailed check
+$$
+
+Obs: Não churn seria o 1-P da fração.
+
+### Importante:
+
+Todos os coeficientes negativos REDUZEM a chance do Churn, enquanto os coeficientes positivos AUMENTAM a chance de acontecimento do Churn
+
+## Razões de chances
+
+Em regressão logística, $\exp(\hat\beta_i)$ é a razão de chances (*odds ratio*, OR) associada à variável, mantendo as demais constantes.
+
+```{r odds_ratios, echo=FALSE}
+ic_wald = confint.default(modelo_aic)  
+
+tabela_or = tibble(   
+  Termo = names(coef(modelo_aic)),   
+  OR = exp(coef(modelo_aic)), # Razão de chances
+  IC_95_inferior = exp(ic_wald[, 1]),   
+  IC_95_superior = exp(ic_wald[, 2]) ) %>%   
+  mutate(across(where(is.numeric), ~ round(.x, 3)))  
+
+tabela_or = tabela_or %>%
+  filter(Termo != "(Intercept)") # O intercepto não é uma razão de chance, então a gente remove ele
+
+kable(tabela_or, caption = "Razões de chances e intervalos de 95%")
+```
+
+### Importante:
+
+Sempre que o OR der menor do que 1 está reduzindo a chance de Churn. O que der maior do que 1 diz que aumenta a chance de churn.
+
+Ou seja, se um valor der 0.80 quer dizer que, diminui a chance em 20%. Pois, está abaixo de 1.
+
+Sempre levamos em consideração o valor partindo de 1, então se o valor deu 0.80, isso indica que, reduz 20% a chance de Churn (1 - 0.80)
+
+Já para um valor de 1.20 indicaria que, a chance de Churn aumentaria em 20%. Pois, levando em consideração o valor partindo de 1, esse valor está "20%" acima, ou seja, aumenta em 20% a chance de churn
+
+**Algumas Interpretações:**
+
+Dependents = 0,75
+
+-   Para pessoas que tem depententes, a chance de Churn diminui em 25%
+
+StreamingTv
+
+-   Para pessoas que possuem streaming de TV, a chance de Churn aumenta em 19%
+
+### Interpretação da professora:
+
+Observem que:
+
+-   As variáveis associadas a coeficientes negativos na equação apresentam OR \< 1 (indicando chance de churn menor)
+
+-   As variáveis associadas a coeficientes positivos na equação apresentam OR \> 1 (indicando chancde de churn maior)
+
+**Por exemplo (\< 1):**
+
+-   0,749: a chance de churn dos clientes que possuem dependentes é 25,1% (1- 0,749) menor em relação aos clientes que não possuem dependentes, mantendo as demais variáveis constantes. Com 95% de confiança, a chance de churn dos que possuem dependentes é entre 9,6% (1-0,904) e 37,9% (1-0,621) menor.
+
+9,6 e 37,9 foram retirados do intervalo de confiança, ou seja, essa redução na chance de churn pode variar entre esses valores com 95% de confiança.
+
+**Outro exemplo (\> 1):**
+
+-   1,880: a chance de churn dos clientes que contrataram DSL é 88% (1,88 - 1) maior em relação aos clientes que não contrataram serviço de internet, mantendo as demais variáveis constantes. Com 95% de confiança, a chance de churn dos que contrataram DSL é entre 37,7% (1,377 - 1) e 156,5% (2,565 - 1) maior
+
+37,7 e 156,5 também foram retirados do intervalo de confiança, ou seja, o aumento na chance de churn pode variar entre esses valores com 95% de confiança.
+
+Obs: é importante lembrar que, a comparação entre ter ou não dependentes ou o tipo de serviço de internet está sendo comparada com a variável de referência, que é "não ter um serviço de internet", por isso que na interpretação citamos que o valor é maior comparado aos que não contraram (referência)
+
+### Mas, o que fazer se tiver mais de uma categoria e eu não quiser comparar com a de referência?
+
+Estamos comparando DSL com sua variável de referência (não ter esse serviço), mas existe outra dummie no meio, a fibra óptica. E se quisermos comparar o DSL com a fibra óptica ao invés da categorial de referência?
+
+É facil, não precisamos das dummies novas, somente dos valores! Importante lembrar que, ao fazer assim, não é possível obter o intervalo de confiança.
+
+Vamos fazer a seguinte conta:
+
+exp(Fibra óptica - DSL)
+
+-   exp(1,625 - 0,631) = 2,702: a chance de churn dos clientes que contrataram fibra óptica é 170,2% maior em relação aos clientes que contrataram DSL, mantendo as demais variáveis constantes.
+
+Notem que aqui fizemos exp(coeficiente de fibra óptica - coeficiente de DSL), em que os coeficientes são aqueles obtidos na tabela após o AIC.
+
+Ou seja, se tivéssemos feito ao contrário (DSL - fibra óptica), iriamos obter uma interpretação diferente, "quanto aumenta ou diminui a chance de Churn de alguém que contrata DSL em relação a quem tem fibra óptica?".
+
+Já nesse exemplo a nossa interpretação foi "quanto aumenta ou diminui a chance de Churn de alguém que possui fibra óptica em relação a quem tem DSL?"
+
+## Probabilidades na amostra de teste
+
+Agora que temos o modelo final, precisamos avaliar sua qualidade.
+
+Para isso, inicialmente eu preciso estimar a probabilidade de churn de cada cliente da amostra de teste com base neste modelo final:
+
+```{r probabilidades_teste, echo=FALSE}
+# Cálculo das probabilidades de ocorrência na amostra
+dados_teste = dados_teste %>%  
+	mutate(
+	  p_ocorrencia = predict(modelo_aic, newdata = dados_teste, type = "response")  
+	)
+
+summary(dados_teste$p_ocorrencia)
+```
+
+Obs: ele não devolve a probabilidade de cada cliente pois temos quase 5mil clientes na base, e ele devolveria a probabilidade de CADA UM DELES. Logo, solicitamos apenas um resumo.
+
+O modelo devolve uma probabilidade. Para obter uma classe prevista, precisamos escolher um ponto de corte. Inicialmente, vamos utilizar um ponto de corte de 0,50.
+
+Ou seja:
+
+-   Se P(churn) \>= 50, o cliente é classificado como churn (1)
+
+-   Se P(churn) \< 0,50, ele é classificado como não churn (0)
+
+```{r classificacao, echo=FALSE}
+# Classificação dos clientes
+ponto_corte = 0.50 # MUDE SE NECESSARIO
+
+dados_teste = dados_teste %>%  
+	mutate(
+	  classe_prevista = if_else(p_ocorrencia >= ponto_corte, 1L, 0L),
+	  classe_prevista = factor(classe_prevista, levels = c(0, 1)),
+	  Churn = factor(Churn, levels = c(0, 1))  
+)
+```
+
+## Matriz de confusão
+
+As linhas representam a classe prevista e as colunas, a classe real.
+
+```{r matriz_confusao, echo=FALSE}
+# Matriz de confusão
+matriz = table(  Previsto = dados_teste$classe_prevista,  Real = dados_teste$ Churn)
+
+tab_matriz=cbind(matriz)
+rownames(tab_matriz) = c("Previsto: 0", "Previsto: 1")
+colnames(tab_matriz) = c("Real: 0", "Real: 1")
+
+kable(tab_matriz, caption = "Matriz de confusão: ponto de corte = 0,50")
+```
+
+Na tabela, temos:
+
+| Valores         | Real: 0 | Real: 1 |
+|-----------------|---------|---------|
+| **Previsto: 0** | VN      | FN      |
+| **Previsto: 1** | FP      | VP      |
+
+-   VN: verdadeiros negativos (pessoas classificadas como não churn e que realmente eram não churn)
+
+-   VP: verdadeiros positivos (pessoas classificadas como churn e que realmente eram churn)
+
+-   FN: falsos negativos (pessoas classificadas como não churn e que eram churn)
+
+-   FP: falsos positivos (pessoas classificadas como churn e que eram não churn)
+
+## Métricas de desempenho
+
+1.  A acurácia é uma das métricas de desempenho do modelo, que é a proporção de acertos:
+
+$$
+Acuracia=\frac{VN+VP}{VN + VP + FP + FN}=\frac{1497+295}{2334} = 0,76
+$$
+
+Ou seja, o nosso modelo com ponto de corte de 0,50 obteve 76% de acertos de classificação dos clientes.
+
+```{r metricas, echo=FALSE}
+VN = matriz["0", "0"]
+FN = matriz["0", "1"]
+FP = matriz["1", "0"]
+VP = matriz["1", "1"]
+
+metricas = tibble(
+  Metrica = c(
+    "Acurácia", "Sensibilidade", "Especificidade",
+    "Precisão (VPP)", "Valor preditivo negativo",
+    "Taxa de falsos positivos", "Taxa de falsos negativos"
+  ),
+  Valor = c(
+    (VP + VN) / sum(matriz),
+    VP / (VP + FN),
+    VN / (VN + FP),
+    VP / (VP + FP),
+    VN / (VN + FN),
+    FP / (FP + VN),
+    FN / (FN + VP)
+  )
+) %>%
+  mutate(Percentual = scales::percent(Valor, accuracy = 0.1))
+
+kable(
+  dplyr::select(metricas, Metrica, Percentual),
+  caption = "Desempenho com ponto de corte = 0,50"
+)
+```
+
+Obs: Essa tabela representa as métricas de desempenho, inclusive a de acurácia (que foi interpretada antes da tabela)
+
+2.  Sensibilidade = % de positivos da amostra que foram corretamente classificados como positivos
+
+$$
+Sensibilidade = \frac{VP}{VP+FN}=\frac{295}{295+341}= 0,464
+$$ Ou seja, apenas 46,4% das pessoas que cancelaram foram corretamente classificadas como churn.
+
+3.  Especificidade = % de negativos da amostra que foram corretamente classificados como negativos:
+
+$$
+Especificidade = \frac{VN}{VN + FP}=\frac{1497}{1497+201}= 0,882
+$$ Logo, 88,2% dos clientes que não cancelaram, foram corretamente classificados como não churn.
+
+4.  Precisão (ou valor preditivo positivo - VPP): % de pessoas classificadas como positivas que realmente eram positivas
+
+$$
+VPP = \frac{VP}{VP + FP}=\frac{295}{295+201} = 0,595
+$$ Portanto, 59,5% dos clientes que foram classificados como churn, realmente tinham cancelado.
+
+5.  Valor preditivo negativo (VPN): % de pessoas classificadas como negativas que realmente eram negativas
+
+$$
+VPN = \frac{VN}{VN + FN}=\frac{1497}{1497+341}= 0,814
+$$ Portanto, 81,4% dos clientes que não eram churn, foram corretamente classificados como não churn (realmente não tinham cancelado)
+
+6.  Taxa de falsos positivos (TFP): % de pessoas que não cancelaram mas foram incorretamente classificadas como churn
+
+$$
+TFP = \frac{FP}{VN + FP}=\frac{201}{1497 + 201}= 0,118
+$$ Logo:
+
+$$
+TFP = 1 - Especificidade
+$$ Portanto, 11,8% das pessoas que não cancelaram foram incorretamente classificadas como churn
+
+7.  Taxa de falsos negativos (TFN): % de pessoas que cancelaram mas foram incorretamente classificadas como não churn
+
+$$
+TFN = \frac{FN}{FN + VP} = \frac{341}{341+295}= 0,536
+$$ Logo:
+
+$$
+TFN = 1 - Sensibilidade
+$$
+
+Portanto, 53,6% das pessoas que cancelaram foram incorretamente classificadas como não churn.
+
+## Curva ROC e AUC
+
+A curva ROC e AUC mostra como a capacidade do modelo de identificar os casos positivos muda quando alteramos o ponto de corte usado para transformar probabilidades em classes.
+
+```{r curva_roc, fig.height=5, fig.width=7, echo=FALSE}
+roc_obj = roc(
+  response = dados_teste$Churn,
+  predictor = dados_teste$p_ocorrencia,
+  levels = c("0", "1"),
+  direction = "<",
+  quiet = TRUE
+)
+
+plot(
+  roc_obj,
+  legacy.axes = TRUE,
+  col = "red4",
+  lwd = 3,
+  main = "Curva ROC na amostra de teste"
+)
+
+auc_valor = as.numeric(auc(roc_obj))
+auc_valor
+
+```
+
+Quanto mais longe a curva (vermelho) estiver da linha cinza, melhor.
+
+Pela AUC = 0,807 temos que o nosso modelo tem 80,7% de capacidade discriminatória (excelente), porém, as métricas de desempenho mostram que o modelo acerta pouco os clientes que são churn.
+
+Então, devemos alterar o ponto de corte.
+
+**Obs:** a curva ROC descreve o desempenho para todos os pontos de corte. Ela não depende da escolha inicial de 0,50.
+
+## Ponto de corte pelo índice de Youden
+
+Uma possível maneira de obter o ponto de corte é através do índice de Youden. Esse índice pode ser utilizado quando a sensibilidade e a especificidade são **igualmente importantes.**
+
+O índice de Youden é
+
+$$ J = \text{sensibilidade} + \text{especificidade} - 1. $$
+
+```{r youden, echo=FALSE}
+melhor_youden = coords(   
+  roc_obj,   
+  x = "best",   
+  best.method = "youden",   
+  ret = c("threshold", "sensitivity", "specificity"),   
+  transpose = FALSE )  
+
+melhor_youden
+```
+
+```{r grafico_youden, fig.height=5, fig.width=7, echo=FALSE}
+plot(   
+  roc_obj,   
+  legacy.axes = TRUE,   
+  col = "red3",   
+  lwd = 3,   
+  main = "Curva ROC e ponto de corte de Youden" ) 
+
+points(
+  x = melhor_youden$specificity,
+  y = melhor_youden$sensitivity,
+  col = "#0057B8",
+  pch = 19,
+  cex = 1.4
+)  
+
+legend(   
+  "bottomright",   
+  legend = c(     
+    paste0("AUC = ", round(auc_valor, 3)),     
+    paste0("Corte de Youden = ", round(melhor_youden$threshold, 3))   
+    ),   
+  col = c("red3", "blue4"),   
+  lwd = c(3, NA),   
+  pch = c(NA, 19),   
+  bty = "n" )
+```
+
+Pelo índice de Youden, obtivemos que o ponto de corte que maximiza a sensibilidade e a especificidade é 0,28 aproximadamente (ou seja, 28%). Utilizando este ponto de corte, a sensibilidade aumenta para 78% e a especificidade diminui para 70%.
+
+## Índice de Gini
+
+```{r gini, echo=FALSE}
+gini = 2 * auc_valor - 1 
+
+gini
+```
+
+## Como decidir um ponto de corte ideal?
+
+O índice de Youden dá O MESMO PESO para sensibilidade e para especificidade, mas em muitas situações práticas, isso pode não ser adequado (muitas vezes é pior ter uma taxa de falsos negativos maior ou, em outras, é pior ter uma taxa de falsos positivos maior.
+
+Então, podemos testar alguns pontos de corte ou fixar valores para sensibilidade/especificidade usando a curva ROC.
+
+### Fixando um ponto de corte e descobrindo qual é a sensibilidade e a especificidade:
+
+Se utilizarmos ponto de corte de 40%, para quanto iriam essas taxas de VP e VN?
+
+```{r fixar_pcorte, echo=FALSE}
+
+pROC::coords(
+  roc_obj,
+  x = 0.40,
+  input = "threshold", # Ponto de corte
+  ret = c(
+    "threshold",
+    "sensitivity",
+    "specificity"
+  ),
+  transpose = FALSE
+)
+
+```
+
+Com pcorte = 0,40, a sensibilidade aumenta para 63,5% (em relação ao pcorte = 0,50) e a especificidade reduz para 80,4%.
+
+### Fixando uma sensibilidade MÍNIMA
+
+Qual deve ser o ponto de corte para ter uma sensibilidade mínima de 80%
+
+-   Neste caso, irá retornar o ponto de corte que satisfaz a sensibilidade mínima e ao mesmo tempo maximiza a especificidade
+
+```{r fixar_sensibilidade, echo=FALSE}
+sensibilidade_desejada = 0.80 # informar o valor minimo
+
+pontos_roc = pROC::coords(
+  roc_obj,
+  x = "all",
+  ret = c(
+    "threshold", # Ponto de corte
+    "sensitivity",
+    "specificity"
+  ),
+  transpose = FALSE
+)
+
+corte_sensibilidade = pontos_roc %>%
+  filter(
+    is.finite(threshold),
+    sensitivity >= sensibilidade_desejada
+  ) %>%
+  arrange(
+    desc(specificity)
+  ) %>%
+  slice(1) %>%
+  mutate(
+    taxa_falsos_positivos = 1 - specificity
+  )
+
+corte_sensibilidade
+
+```
+
+Para ter uma sensibilidade mínima de 80%, deve-se utilizar um ponto de corte de aproximadamente 23%. Com isso, a sensibilidade é de aproximadamente 81%, porém, a especificidade é de 66% e a taxa de falsos positivos de 34% aproximadamente.
+
+### Fixando a taxa de falsos positivos máxima
+
+Se no problema for pior ter uma taxa de falsos positivos elevada, podemos encontrar qual deveria ser o ponto de corte para que a taxa de falsos positivos não ultrapasse um determinado valor, por exemplo, 10% (neste caso irá retornar o ponto de corte que tem no máximo 10% de FP e que maximiza a sensibilidade):
+
+```{r fixar_tfp, echo=FALSE}
+TFP_maxima = 0.10 # informar TFP maxima
+
+pontos_roc = pROC::coords(
+  roc_obj,
+  x = "all",
+  ret = c(
+    "threshold",
+    "sensitivity",
+    "specificity"
+  ),
+  transpose = FALSE
+)
+
+corte_TFP = pontos_roc %>%
+  filter(
+    is.finite(threshold)
+  ) %>%
+  mutate(
+    TFP = 1 - specificity
+  ) %>%
+  filter(
+    TFP <= TFP_maxima
+  ) %>%
+  arrange(
+    desc(sensitivity)
+  ) %>%
+  slice(1)
+
+corte_TFP
+
+```

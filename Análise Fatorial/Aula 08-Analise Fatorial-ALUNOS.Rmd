@@ -1,0 +1,430 @@
+---
+title: "Aula 08 - Análise Fatorial"
+author: "Estatística Multivariada - ESPM"
+date: "12/11/2026"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Análise Fatorial
+
+A análise fatorial tem como objetivo avaliar a dependência existente entre as variáveis (através da matriz de covariância ou de correlação) e, então, fazer uma redução da dimensão criando fatores.
+
+Com isso, ela tentar mensurar variáveis que não são diretamente observáveis (constructos).
+
+Vamos trabalhar com uma escala inventário de ansiedade de traço-estado (IDATE) que possui 20 afirmações que tentam avaliar os traços de ansiedade de uma pessoa. A nota 1 indica que aquela característica nunca ocorre e 4 quase sempre.
+
+Em um primeiro momento, iremos trabalhar apenas com as perguntas X1, X9, X10, X11, X13, X16, X17 e X18.
+
+A correlaçao de Pearson (que estamos acostumados a utilizar) mede associação linear entre variáveis quantitativas, porém, no caso de variáveis qualitativas ordinais não é adequada.
+
+Neste caso, devemos calcular a correlação policórica.
+
+```{r leitura_dados, include=FALSE}
+library(tidyverse)
+library(knitr)
+library(readxl)
+library(psych)
+
+setwd("~/Downloads")
+
+dados = read_xlsx("Idatet.xlsx")
+dados1 = select(dados, X1,X9, X10, X11, X13, X16, X17, X18)
+```
+
+Neste questionário de traços de ansiedade, as variáveis são QUALITATIVAS ORDINAIS
+
+-   1 –\> representa que nunca ocorre aquele traço
+
+-   4 –\> representa que quase sempre ocorre aquele traço
+
+Nessas situações, deve-se calcular as correlações POLICÓRICAS:
+
+```{r policorica, echo=FALSE}
+policorica = polychoric(dados1)
+CorP = policorica$rho
+
+kable(CorP, digits=3, caption="Correlações policóricas")
+
+```
+
+A correlação policórica é utilizada para variáveis qualitativas ORDINAIS, ou seja, existe uma ordem que importa.
+
+**Para a atividade de hoje, ela é a correta a ser utilizada.**
+
+Apenas para comparação, vamos construir a matriz de correlações de Pearson:
+
+```{r pearson, echo=FALSE}
+pearson = cor(dados1)
+
+kable(pearson, digits=3, caption="Correlações de Pearson")
+```
+
+A correlação de pearson é utilizada para variáveis quantitativas
+
+**Essa não é a correlação adequada para a atividade de hoje**, tanto que, na tabela de correlação, os valores aparecem mais fracos do que realmente são
+
+### Interpretação da professora
+
+Para esses dados, notamos que as correlações de Pearson tendem a apresentar menores valores do que as policóricas, ou seja, estaríamos atribuindo menos intensidade às associações se utilizássemos incorretamente as correlações de Pearson.
+
+Analisando a matriz de correlações POLICÓRICAS, foi possível notar que as seguintes variáveis estão associadas de forma mais intensa entre si:
+
+-   X1, X10, X13 e X16
+
+-   X9, X11, X17 e X18
+
+## Obtenção dos fatores
+
+Para obtenção dos fatores utilizaremos o método de componentes principais (PCA) que forma combinações lineares das variáveis originais de modo que:
+
+-   PC1: combinação linear que explica a maior parcela da variabilidade dos dados
+
+-   PC2: combinação linear que explica a 2a maior parcela da variabilidade dos dados
+
+e, assim por diante até que o número de componentes seja o número de variáveis originais (pois assim terá explicado 100% da variabilidade dos dados).
+
+```{r fatorial_inicial, echo=FALSE}
+AF_inicial = principal(CorP, nfactors=8, rotate="none")
+
+tab_explicacao = cbind(AF_inicial$Vaccounted[1,], 100*AF_inicial$Vaccounted[2,], 100*AF_inicial$Vaccounted[3,])
+
+colnames(tab_explicacao) = c("Autovalor", "% da Variância", "% Acumulada")
+
+kable(tab_explicacao, digits=3, caption="Autovalores da matriz de correlação")
+
+```
+
+### Interpretando
+
+Aqui é importante lembrar do **z-score**... a variância do z-score é 1, como temos 8 variáveis, a variância total é 8... ou seja, se PC1 explica quase 4, isso quer dizer que ele explica quase METADE da variabilidade
+
+Ou seja, ao usar os dois primeiros componentes, vou conseguir explicar cerca de 68,25% da variabilidade (3,895 da PC1 + 1,565 da PC2), então temos cerca 5,46 de dos 8 de variância, resultando em –\> 5,4 / 8 = 0,6825.
+
+1.  Cada linha é um componente principal (PC1 até PC8)
+2.  Autovalor –\> Quanto da variabilidade total eu estou explicando?
+3.  \% Acumulada –\> Mostra quantos % da variabilidade é explicada pelo componente, ou seja, a primeira linha mostra o % da variabilidade explicada pelo PC1, a segunda linha mostra o % da variabilidade explicada por PC1 + PC2 e por aí vai
+
+Entendendo a tabela:
+
+-   os autovalores vão indicar quanto da variabilidade total dos dados é explicada por cada fator
+
+-   lembrando que as variáveis estão padronizadas, cada variável tem variância 1 e, como temos 8 variáveis, a variância total é 8
+
+## Escolha do número de fatores
+
+A escolha do número de fatores é muito importante e não podemos reduzir demais a quantidade, nem utilizar um número excessivo de fatores.
+
+Temos alguns critérios para auxiliar na decisão:
+
+-   Critério da % da variância explicada: escolhemos o número de fatores que consigam explicar de forma acumulada um % fixado da variabilidade total dos dados, por exemplo, 70%. Por este critério, deveríamos escolher 3 fatores.
+-   Critério de Kaiser: utilizamos os fatores que consigam explicar no mínimo a variabilidade individual de uma variável, ou seja, que tenham autovalores maiores ou iguais a 1.
+-   Scree plot: paramos de incluir fatores quando o gráfico estabilizar (semelhante ao elbow method do k-means). Por este critério, a escolha também seria de 2 fatores.
+
+```{r screeplot, echo=FALSE}
+plot(1:8, AF_inicial$Vaccounted[1,], type="b", pch=19, frame=FALSE,     xlab="Número de fatores", ylab="Autovalores") 
+```
+
+Podemos notar que, o gráfico começa a se estabilizar no 3, ou seja, devemos parar no 2 (um antes da estabilização). Em resumo, consideramos apenas PC1 e PC2, os dois primeiros da tabela.
+
+#### Por cada um dos métodos, as escolhas seriam:
+
+1.  **Pelo % da variabilidade explicada (mínimo 70%, por exemplo):**
+
+    Com 2 valores, explicaríamos 68,25% da variabilidade total das variáveis. Portanto, por este método, teríamos que utilizar 3 fatores para termos 76% de explicação da variabilidade total.
+
+    PC1 = 3,895 / PC2 = 1,565 / PC3 = 0,614 = 6,154 / 8 = 0,76925
+
+2.  **Pelo critério de Kaiser (utilizar os fatores que expliquem mais do que a variabilidade de 1 única variável, ou seja, autovalores superiores a 1):**
+
+    Neste caso, utilizariamos apenas 2 fatores
+
+3.  **Pelo screeplot (escolher o número de fatores que ainda tiveram uma queda expressiva nos autovalores do gráfico:**
+
+    Pelo scree plot, a partir de 3 fatores visualizamos uma queda no autovalor e, portanto, devemos utilizar 2 fatores, pois isto significa que os fatores 1 e 2 conseguem explicar uma grande parcela da variabilidade
+
+Portanto, como 2 dos 3 critérios indicaram 2 fatores como quantidade ideal, vamos utilizar apenas 2 fatores.
+
+## Comunalidades e cargas fatoriais
+
+As cargas fatoriais representam os pesos que cada fator tem na composição do valor de cada variável. Por exemplo, para a variável Xj:
+
+$$X_j=a_{j1}F_1+a_{j2}F_2+...+a_{jm}F_m$$
+
+em que $a_{ji}$ é a carga fatorial do Fator $i$ na variável $j$ em que $i=1,2, …, m$ e $m$ é o número de fatores escolhidos.
+
+```{r cargas, echo=FALSE}
+AF2 = principal(CorP, nfactors= 2, rotate="none")
+
+tab_comunalidade = cbind(AF2$communality, AF2$loadings[,1], AF2$loadings[,2])
+
+colnames(tab_comunalidade) = c("Comunalidades", "F1", "F2") # Fator 1 e fator 2
+
+kable(tab_comunalidade, digits=3, caption="Comunalidades e cargas fatoriais")
+
+```
+
+Já as comunalidades representam quanto % da variabilidade de CADA VARIÁVEL é explicada pelo número de fatores escolhidos.
+
+Podemos utilizar a comunalidade também como critério para verificar se a escolha do número de fatores parece adequada:
+
+-   Critério da comunalidade explicada: escolhemos o número de fatores que consigam explicar um % fixado da variabilidade de CADA VARIÁVEL (medido através das comunalidades), por exemplo, 50%.
+
+No nosso caso, utilizando o exemplo de 50% para o critério da comunalidade, temos que, o número de fatores escolhidos parece adequada, pois os 2 fatores sempre explicam 50% ou mais da variabilidade de cada variável.
+
+**Comunalidade**
+
+-   Indica quanto de variaibilidade de uma variável os fatores escolhidos explicam
+
+-   Dada uma determinada quantidade de fatores escolhida, quantos % de variabilidade os fatores (juntos) conseguem explicar de cada variável?
+
+## Rotação VARIMAX
+
+```{r varimax, echo=FALSE}
+AFmax = principal(CorP, nfactors= 2, rotate="varimax")
+
+tab_comunalidade2 = cbind(AFmax$communality, AFmax$loadings[,1], AFmax$loadings[,2])
+
+colnames(tab_comunalidade2) = c("Comunalidades", "F1", "F2")
+
+kable(tab_comunalidade2, digits=3, caption="Comunalidades e cargas fatoriais com rotação VARIMAX")
+```
+
+Realizamos a rotação para que os x fatores sejam não correlacionados e que aquelas variáveis que tiverem cargas fatoriais altas em um fator não tenham cargas altas em outro.
+
+**Podemos notar que:**
+
+1.  No fator 1, as que eram negativas ficaram bem baixas
+2.  No fator 2, tivemos uma rotação, o que pertencia como negativo no fator 1 foi para o fator 2 como positivo e alto e, o que era muito alto e positivo no fator 1 foi para o fator 2 como negativo e baixo.
+
+Após a rotação VARIMAX, as cargas fatoriais maiores em cada fator são relacionadas ás variáveis:
+
+**F1:**
+
+1.  X1 (+)
+2.  X10 (+)
+3.  X13 (+)
+4.  X16 (+)
+
+Ao relacionar as variáveis com maior carga fatorial no fator 1, temos que ela parece estar associada a **bem-estar mental**
+
+**F2:**
+
+1.  X9 (+)
+2.  X11 (+)
+3.  X17 (+)
+4.  X18 (+)
+
+Ao relacionar as variáveis com maior carga fatorial no fator 2, temos que ela parece estar associada a **ansiedade**
+
+## Escores fatoriais
+
+De nada adianta uma análise fatorial se depois não soubermos quais são os valores estimados desses fatores para cada um dos indivíduos da amostra. Então, precisamos obter os [escores fatoriais]{.underline} para cada um dos indivíduos.
+
+A partir desses escores fatoriais, podemos realizar análises posteriores como regressão linear múltipla, análise de agrupamentos, análise descritiva (gráficos e tabelas de medidas-resumo) etc. Depende do objetivo da pesquisa.
+
+**Em resumo, vamos calcular o fator 1 e o fator 2 para cada pessoa da nossa base.**
+
+-   Usando de exemplo do fator 1, temos que, se o escore der 0, ela está na média para bem-estar mental, se der positivo, ela está associada a um melhor bem-estar mental e, se der negativo, associada a um pior bem-estar mental
+
+```{r escores, echo=FALSE}
+scores = scale(dados1) %*% AFmax$weights
+
+# adiciona os escores no dataframe “original”
+dados_escores = bind_cols(dados1, scores)
+head(dados_escores)
+```
+
+Analisando a primeira linha da tabela (primeira pessoa):
+
+-   Temos que, ela está associada a um melhor bem-estar mental (valor positivo, está acima da média para bem-estar mental) e está associada a uma menor ansiedade (valor negativo, um pouco abaixo da média para ansiedade)
+
+Sempre lembrar que temos que analisar com base no score-z, ou seja, desvio-padrão é igual a 1 e a média é igual a 0
+
+### Interpretação da professora:
+
+Podemos analisar os escores fatorias de alguns estudantes da tabela anterior (RC1 e RC2) para entender suas características.
+
+Lembrando que, obtivemos:
+
+**F1:**
+
+1.  X1
+2.  X10
+3.  X13
+4.  X16
+
+Associados a um índice de bem-estar mental
+
+**F2:**
+
+1.  X9
+2.  X11
+3.  X17
+4.  X18
+
+Associados a um índice de ansiedade
+
+**Logo:**
+
+1.  O indivíduo 1 tem *RC1 = 1,07* e *RC2 = -0,628*:
+
+    É um indivíduo com maior bem-estar mental e com menos ansiedade
+
+2.  O indivíduo 5 tem *RC1 = -0,182* e *RC2 = 2,42*:
+
+    É um indivíduo com bem-estar mental um pouco abaixo da média e com bastante ansiedade
+
+## Adequabilidade do modelo
+
+## 1. Matriz Anti-Imagem
+
+```{r anti_imagem, echo=FALSE}
+K=KMO(CorP)  
+kable(K$Image, digits=3, caption="Matriz Anti-imagem")  
+
+```
+
+Precisamos que as variáveis sejam correlacionadas. Se fizermos, por exemplo, a correlação de X1 com X2 eliminando as demais, precisaríamos que essa correlação fosse baixa. Pois, como eu preciso que as variáveis sejam correlacionadas e, esse valor for baixo, quer dizer que a correlação está baixa justamente porque elas estão associadas com as demais
+
+**Obs**: um valor baixo seria próximo de zero.
+
+A maioria deve ter um valor mais baixo, se tiverem valor alto, (usando o exemplo de X1 com X2) temos que, ela só está fortemente relacionada uma com a outra e não com as demais
+
+**Interpretando a matriz:**
+
+Dada a matriz, em geral temos valores baixos, ou seja, as variáveis estão correlacionadas com as demais (tem estrutura de correlação com as outras).
+
+### Interpretação da professora:
+
+A matriz anti-imagem apresenta as correlações parciais de cada par de variáveis eliminando o efeito das demais. Como na análise fatorial é esperado que haja uma estrutura de correlação entre as variáveis para que possamos criar as combinações lineares entre elas, espera-se que as correlações parciais sejam pequenas, pois se forem altas, indicariam que não há estrutura de correlação entre as variáveis.
+
+Para a matriz anti-imagem desta nossa análise, a maioria das correlações parciais foram baixas e, portanto, há indícios de que a análise fatorial é adequada aos dados.
+
+## 2. MSA
+
+```{r msa, echo=FALSE}
+MSA_df = data.frame(   
+  Variável = names(K$MSAi),   
+  MSAi = as.numeric(K$MSAi) 
+  )  
+
+kable(MSA_df, digits = 3, caption = "MSA")   
+
+cat("A média dos MSAi é: ",round(mean(K$MSAi),3))  
+```
+
+**Obs:** Quanto mais próximo de 1 o MSA for, melhor.
+
+**Interpretação do MSA**
+
+-   0,80 a 1,00 –\> Excelente
+
+-   0,70 a 0,80 –\> Ótimo
+
+-   0,60 a 0,70 –\> Bom
+
+-   0,50 a 0,60 –\> Regular
+
+-   0,00 a 0,50 –\> Insuficiente
+
+Podemos manter até o regular, mas quanto mais alto melhor.
+
+### Interpretação da professora
+
+A medida MSA considera PARA CADA VARIÁVEL tanto as correlações "normais" (Pearson ou Policórica dependendo do caso) quanto as correlações parciais (eliminando o efeito das demais).
+
+Como as correlações parciais devem ser pequenas, a medida MSA deve ser grande para cada variável:
+
+$$
+MSA_i\frac{correl "normal"}{correl "normal" + correl parcial}
+$$
+
+Pela tabela, temos que todos os MSA's são de pelo menos 0,78 e, portanto, nenhuma variável deve ser eliminada da análise (veja a tabela de interpretação dos MSA's nos slides).
+
+## 3. KMO
+
+```{r kmo, echo=FALSE}
+cat("O KMO é: ",round(mean(K$MSA),3)) 
+
+```
+
+O KMO Gera um único valor que, demonstra de modo geral se a análise fatorial parece adequada ou não
+
+**Interpretação KMO**
+
+-   0,80 a 1,00 –\> Excelente
+
+-   0,70 a 0,80 –\> Ótimo
+
+-   0,60 a 0,70 –\> Bom
+
+-   0,50 a 0,60 –\> Regular
+
+-   0,00 a 0,50 –\> Insuficiente
+
+Para o KMO, o mínimo possível é que esteja classificado ao menos como "BOM".
+
+### Interpretação da professora
+
+O KMO é semelhante ao MSA (compara as correlações "normais" com as parciais eliminando o efeito das demais), porém, a medida não é obtida para cada variável, é uma medida obtida para todas as variáveis que fizeram parte da análise fatorial conjuntamente.
+
+Como obtivemos um KMO de 0,838, temos um indicativo de excelente adequabilidade da análise fatorial com base nessas 8 variáveis.
+
+## 4. Teste de Esfericidade de Bartlett
+
+O teste de esfericidade de Bartlett testa as seguintes hipóteses:
+
+$H_0$: a matriz de correlação é a identidade
+
+$H_a$: a matriz de correlação não é a identidade
+
+**O que é a identidade?**
+
+-   É a matriz que vimos na sala onde a matriz de correlação não tem uma estrutura de correlações (isso seria ser a identidade)
+
+```{r bartlett, echo=FALSE}
+# N é o número de pessoas que fizeram parte da amostra e não o número de fatores
+bart=cortest.bartlett(CorP, n=500)   
+
+cat("O valor-p do teste de esfericidade de Bartlett é: ",round(bart$p.value,3)) 
+```
+
+Como valor_p = 0 \< $\alpha = 0,05$, rejeita-se $H_0$. Portanto, com 95% de confiança, a matriz de correlação não é a identidade e, assim, a análise fatorial é adequada a esses dados.
+
+**Obs:** Neste caso (bartlett) o valor_p deve ser estritamente menor que $\alpha$ (não pode ser \<= alpha)
+
+### Qualidade do ajuste
+
+### 1. Comunalidade
+
+Já vimos antes que a comunalidade nos mostra a qualidade do ajuste com base no número de fatores escolhidos, pois ela indica quantos % da variabilidade DE CADA VARIÁVEL foi explicada pela quantidade de fatores escolhidos.
+
+O ideal é que tenhamos pelo menos 50% de explicação, que foi o que aconteceu na nossa análise, pois a variável que teve a pior explicação teve 54,9% de sua variabilidade explicada pelos 2 fatores escolhidos.
+
+### 2.  RQMR
+
+A raiz do quadrado médio residual compara a matriz de correlações amostrais com a matriz de correlações estimada pelo modelo de análise fatorial. Portanto, o ideal é que seu valor seja pequeno (idealmente menor do que 0,05).
+
+```{r rqmr, echo=FALSE}
+cat("O RQMR é: ",round(AFmax$rms,3))   
+```
+
+O RQMR Compara a correlação real com a correlação estimada (ela faz isso apenas pra diagonal para cima), quanto menor for, melhor
+
+**Interpretação RQMR**
+
+-   \< 0,05 –\> Excelente ajuste
+
+-   0,05 a 0,08 –\> Bom ajuste
+
+-   0,08 a 0,10 –\> Ajuste aceitável/moderado
+
+-   \> 0,10 –\> Ajuste ruim
+
+Para o RQMR mantemos apenas se o ajuste for no mínimo aceitável
+
+Como obtivemos um RQMR de 0,053, temos um bom ajuste a esses dados.

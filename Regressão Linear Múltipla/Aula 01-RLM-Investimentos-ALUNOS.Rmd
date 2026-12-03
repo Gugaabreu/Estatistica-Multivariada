@@ -1,0 +1,436 @@
+---
+title: "Aula 01 - RLM QUALITATIVAS APENAS"
+author: "Estatística Multivariada - ESPM"
+date: "2026-08-13"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Regressão Linear Múltipla (RLM)
+
+O objetivo do estudo é identificar como os [Investimentos]{.underline} (em reais) dos clientes podem ser previstos com base nas variáveis [Sexo]{.underline} (Masc ou Fem), [ECivil]{.underline} (solteiro, casado, divorciado ou viuvo) e [Regiao]{.underline} (1 = Centro Sul; 2 = Nordeste; 3 = Amazônia). Use as categorias masculino, solteiro e Amazônia como referências.
+
+Faça:
+
+a)  Com o arquivo Investimentos.xlsx construa variáveis *dummies.*
+
+b)  Obtenha a equação estimada para prever os investimentos.
+
+c)  Realize os testes de hipóteses e verifique se a equação é válida. Caso seja válida, interprete os coeficientes no contexto do problema.
+
+d)  Preveja o investimento médio de um homem, viúvo do Nordeste.
+
+```{r leitura_dados, include=FALSE}
+library(tidyverse)
+# SUBSTITUA O COMANDO ABAIXO PARA O DIRETÓRIO DE VOCÊS!
+setwd("~/Downloads")
+# setwd("~/Downloads")
+library(readxl)
+dados=read_xlsx("Investimentos.xlsx")
+library(knitr) # permite tabelas formatadas
+library(MASS) # permite realizar métodos de seleçaão de variáveis
+options(scipen=99) # Retira a notação científica
+```
+
+## Comandos
+
+Cada codechunk a seguir está com eval=FALSE para não ser executado. Então, preencha o que for necessário em cada um deles e tire o eval=FALSE.
+
+```{r dummies, eval=FALSE}
+dataframe$quali1=factor(dataframe$quali1, levels=c("referencia", "categoria2","categoria3",etc))
+```
+
+```{r teste_global, eval=FALSE}
+modelo = lm(QUANTI_Y ~ QUALI1+QUALI2+ETC, data= dataframe) 
+summary(modelo) # Esse é o modelo aditivo! este modelo.
+```
+
+```{r coefs_modelo_completo, eval=FALSE}
+resumo = summary(modelo)
+tabela1 = round(resumo$coefficients,2) # guarda
+# os coeficientes apenas com duas casas decimais
+tabela2 = round(confint(modelo, level = 0.95),2)
+# guarda o LI e LS com 95% de confiança para os 
+# coeficientes apenas com duas casas decimais
+
+kable(tabela1,caption="Estimativa dos coeficientes e teste de hipóteses") # formata a 
+# tabela 1 e adiciona um título (caption)
+kable(tabela2,caption="Intervalo de confiança dos coeficientes") # formata a tabela 2 e 
+# adiciona um título (caption)
+```
+
+```{r selecao, eval=FALSE}
+stepAIC(modelo, direction="backward") 
+```
+
+```{r coefs_modelo_selecao, eval=FALSE}
+modelo2 = lm(QUANTI_Y ~ QUALI1+QUALI2+ETC, data= dataframe) 
+resumo2 = summary(modelo2)
+tabela3 = round(resumo2$coefficients,2) # guarda
+# os coeficientes apenas com duas casas decimais
+tabela4 = round(confint(modelo2, level = 0.95),2)
+# guarda o LI e LS com 95% de confiança para os 
+# coeficientes apenas com duas casas decimais
+
+kable(tabela3,caption="Estimativa dos coeficientes e teste de hipóteses") # formata a 
+# tabela 1 e adiciona um título (caption)
+kable(tabela4,caption="Intervalo de confiança dos coeficientes") # formata a tabela 2 e 
+# adiciona um título (caption)
+```
+
+```{r rquadrado, eval=FALSE}
+cat("O valor do R-quadrado AJUSTADO é: ", round(resumo2$adj.r.squared*100,2),"%")
+```
+
+```{r previsao_modelo, eval=FALSE}
+newdata = data.frame(QUALI1 = "categoria", QUALI2="categoria",etc)
+
+tabela5=round(predict(modelo2, newdata, interval = "confidence", level= 0.95),2)
+
+kable(tabela5,caption="Previsão e intervalo de confiança da previsão")
+```
+
+## Criação de dummmies
+
+Neste caso, temos:
+
+Y = investimentos
+
+X = Sexo, Ecivil e Região (todas são qualitativas, então devemos criar variáveis dummies)
+
+```{r dummies1, echo=FALSE}
+dados$Sexo=factor(dados$Sexo, levels=c("Masc", "Fem"))
+
+dados$ECivil=factor(dados$ECivil, levels=c("solteiro", "casado","divorciado", "viuvo"))
+
+dados$Regiao=factor(dados$Regiao, levels=c("3", "1","2"))
+
+# A primeira categoria indicada é entendida como de referência, ou seja, receberá o valor 0
+
+# O nome deve estar escrito do mesmo modo que está na BD
+```
+
+## Obtenção dos coeficientes da equação e teste de hipóteses global
+
+```{r teste_global1, echo=FALSE}
+modelo = lm(Investimentos ~ Sexo + ECivil + Regiao, data= dados) 
+
+summary(modelo)
+```
+
+A equação estimada é:
+
+$$
+Investimentos = 258543 - 205952SexoFem - 20856ECivilDivorciado
+$$ $$
+- 29359ECivilCasado-11880ECivilViuvo + 246485Regiao1 -39564Regiao2
+$$ Explicando os valores - e +:
+
+Na tabela, temos valores negativos e positivos, isso influência o sinal na hora de colocarmos na equação estimada, ou seja, se o valor do SexoFem estiver negativo, não fazemos um + -ValorSexoFem, fazemos um -ValorSexoFem.
+
+### Inicialmente, realizamos um teste de hipóteses global que irá verificar se:
+
+$H_0$: O modelo não é útil (nenhuma das variáveis explicativas - sexo, estado civil e região - estão relacionadas com investimentos)
+
+$H_a$: O modelo é útil (pelo menos uma das variáveis explicativas - sexo, estado civil e região - está relacionada com investimentos)
+
+Notação científica:
+
+Quando tem um + significa que o valor é muito grande, e se tiver um - significa que o valor é muito pequeno
+
+#### Resultado do teste:
+
+Como o valor-p = 0.0000000000022 \<= 0.05 ($\alpha$), temos evidências para rejeitar $H_0$. Portanto, com 95% de confiança, temos evidências de que pelo menos uma das variáveis explicativas - sexo, estado civil e região - está relacionada com investimentos
+
+Agora, tenho que saber quais delas estão relacionadas.
+
+Para isso, precisamos realizar o teste de hipóteses individuais para verificar quais são essas variáveis relacionadas.
+
+```{r coefs_modelo_completo1, echo=FALSE}
+resumo = summary(modelo)
+tabela1 = round(resumo$coefficients,2) # guarda
+# os coeficientes apenas com duas casas decimais
+tabela2 = round(confint(modelo, level = 0.95),2)
+# guarda o LI e LS com 95% de confiança para os 
+# coeficientes apenas com duas casas decimais
+
+kable(tabela1,caption="Estimativa dos coeficientes e teste de hipóteses") # formata a 
+# tabela 1 e adiciona um título (caption)
+kable(tabela2,caption="Intervalo de confiança dos coeficientes") # formata a tabela 2 e 
+# adiciona um título (caption)
+```
+
+## Tarefa:
+
+1.  Para cada dummy, escreva H0 e Ha no contexto do problema.
+2.  Compare o valor-p com $\alpha$=5%.
+3.  Indique em quais casos H0 deve ser rejeitada e em quais não deve ser rejeitada
+
+Para cada variável DUMMY, devemos realizar o teste de hipóteses individual que verifica:
+
+$H_0:\beta_i = 0$ (O valor médio do investimento na categoria i da variável dummy não difere do valor médio do investimento na cateoria de referência, MANTENDO AS DEMAIS VARIÁVEIS CONSTANTES)
+
+$H_a:\beta_i \neq 0$ (O valor médio do investimento na categoria i da variável dummy difere do valor médio do investimento na cateoria de referência, MANTENDO AS DEMAIS VARIÁVEIS CONSTANTES)
+
+### Por exemplo, para sexo:
+
+$H_0:\beta_1 = 0$ (O valor médio do investimento para mulheres não difere do investimento médio para homens, mantendo estado civil e região constantes)
+
+$H_a:\beta_1 \neq 0$ (O valor médio do investimento para mulheres difere do investimento médio para homens, mantendo estado civil e região constantes)
+
+Agora, vamos comparar o valor-p de cada teste com $\alpha$
+
+#### Dummie Sexo
+
+-   SexoFem -\> valor-p = 0,00 \< $\alpha$ = 0,05. Então rejeita-se $H_0$.(Temos evidências de que o valor médio do investimento para mulheres difere do investimento médio para homens, mantendo estado civil e região constantes)
+
+#### Dummies Estado Civil
+
+-   ECivilcasado -\> valor-p = 0,347 \> $\alpha$ = 0,05. Então não se rejeita $H_0$.(Não temos evidências de que o valor médio do investimento para casados difere do investimento médio para solteiros, mantendo sexo e região constantes)
+-   ECivildivorciado -\> valor-p = 0,674 \> $\alpha$ = 0,05. Então rejeita-se $H_0$.(Temos evidências de que o valor médio do investimento para divorciados difere do investimento médio para solteiros, mantendo sexo e região constantes)
+-   ECivilviuvo -\> valor-p = 0,811 \> $\alpha$ = 0,05. Então rejeita-se $H_0$.(Temos evidências de que o valor médio do investimento para viúvos difere do investimento médio para solteiros, mantendo sexo e região constantes)
+
+#### Dummies Região
+
+-   Regiao1 -\> valor-p = 0,00 \< $\alpha$ = 0,05. Então, rejeita-se $H_0$ (Temos evidências de que o valor médio do investimento para Centro-Sul difere do investimento médio para Amazônia, mantendo sexo e estado civil constantes
+-   Regiao2 -\> valor-p = 0,26 \> $\alpha$ = 0,05. Então, não se rejeita $H_0$ (Não temos evidências de que o valor médio do investimento para Nordeste difere do investimento médio para Amazônia, mantendo sexo e estado civil constantes
+
+Portanto, parece que o estado civil não é importante para prever o investimento dos clientes. Porém, é necessário aplicar um método de seleção de variáveis para verificar quais variáveis realmente devem ser retiradas do modelo.
+
+Isso é feito com base no critério de Akaike, que considera a retirada se houve uma redução nos resíduos (distância entre os valores reais e os valores previstos dos investimentos)
+
+## Será que há interação? O que seria interação?
+
+Será que os homens casados possuem investimento médio maior ou menor do que as mulheres? Se houver diferença entre eles, essa diferença é a mesma para divorciados, viúvos, etc?
+
+```{r interacao_sexo_civil, echo=FALSE}
+# GRAFICO DE INTERACAO
+with(dados,
+     interaction.plot(
+       x.factor     = ECivil, # Variável eixo X (Estados civis)
+       trace.factor = Sexo, # Variável da linha (homem e mulheres)
+       response     = Investimentos, # Variável resposta (Y)
+       fun          = mean, # Ele calcula a média
+       type         = "b", # Both, linha e bolinha
+       pch          = c(16, 17), # Tipo de bolinha
+       col          = c("royalblue", "hotpink"),
+       lwd          = 2, # Espessura da linha
+       xlab         = "Estado civil",
+       ylab         = "Investimento médio",
+       trace.label  = "Sexo"
+     ))
+```
+
+Se não houver interação entre sexo e estado civil, espararia-se que as duas linhas fossem paralelas, ou seja, que a distância do investimento médio entre homens e mulheres se manivesse a mesma para todos os estados civis. Porém, isso não ocorreu: a distância entre eles aumenta para os casados. Logo, parece que há interação entre sexo e estado civil.
+
+Será que os homens do Centro-Sul possuem investimento médio maior ou menor do que as mulheres? Se houver diferença entre eles, essa diferença é a mesma para Nordeste?
+
+```{r interacao_sexo_regiao, echo=FALSE}
+# GRAFICO DE INTERACAO
+with(dados,
+     interaction.plot(
+       x.factor     = Regiao,
+       trace.factor = Sexo,
+       response     = Investimentos,
+       fun          = mean,
+       type         = "b",
+       pch          = c(16, 17),
+       col          = c("royalblue", "hotpink"),
+       lwd          = 2,
+       xlab         = "Região",
+       ylab         = "Investimento médio",
+       trace.label  = "Sexo"
+     ))
+```
+
+Para sexo e região também parece haver interação, pois a distância entre os investimentos médios entre homens e mulheres aumentou muito para a região Centro-Sul.
+
+### Modelo com interações
+
+Como os gráficos nos mostram indícios de interação entre Sexo e ECivil e, entre Sexo e Regiao, vamos reestimar o modelo adicionando essas interações:
+
+```{r modelo_interacoes, echo=FALSE}
+
+# Para "combinar" todas as possibilidade de sexo com estado civil
+modelo_interacoes =
+  lm(Investimentos ~ Sexo * ECivil + Sexo * Regiao,
+     data = dados)
+
+# Fazemos o + para fazer duas interações distintas, já que fizemos dois gráficos distintos. Se tivéssemos feito um gráfico triplo, poderiamos ter colcado --> Sexo * ECivil * Regiao
+
+summary(modelo_interacoes)
+```
+
+Agora, temos um modelo com 11 coeficintes (Dummies + SexoFem com combinações) associados a dummies ou interação entre dummies (1 para sexo, 3 para estado civil, 2 para região, 3 para interação entre sexo e estado civil e, 2 para interação entre sexo e região = 11).
+
+Então, vamos realizar o teste de hipóteses global para verificar se esses 11 coeficientes são iguais a zero (modelo não é útil) ou se pelo menos 1 deles é diferente de zero (modelo é útil).
+
+### Agora realizamos o teste de hipóteses global novamente
+
+As hipóteses do teste de hipóteses global eram:
+
+$H_0$: modelo NÃO é útil
+
+$H_a$: modelo é útil
+
+Valor-p global \< 0,00000000000000022 \< $\alpha= 0,05$, rejeita-se $H_0$. Portanto o modelo é útil com 95% de confiança.
+
+## As interações melhoraram o modelo?
+
+Agora, vamos comparar o modelo aditivo (aquele inicial sem as interações) com o modelo interativo, para verificar se o modelo melhorou ou não depois das interações.
+
+Vamos realizar um teste de hipóteses para verificar se os efeitos de ambas as interações são diferentes de zero ou se pelo menos uma é diferente de zero:
+
+$H_0$: as interações não melhoraram o modelo
+
+$H_a$ as interações melhoraram o modelo
+
+```{r interacao_melhora, echo=FALSE}
+
+anova(modelo, modelo_interacoes)
+```
+
+O valor-p é 0,0006885 \< $\alpha = 0,05$ e, portanto, temos evidências para rejeitar $H_0$. Logo, com 95% de confiança, as interações melhoraram o modelo.
+
+Obs: esse teste nos diz que AO MENOS UMA das interações é diferente de 0.
+
+### Ambas as interações contribuem para essa melhora no modelo?
+
+Precisamos realizar testes de hipóteses de todos os coeficientes relacionados às interações de sexo e estado civil e, de sexo e região. Ou seja, são 2 testes de hipóteses.
+
+1\. Teste de hipóteses para ECivil:
+
+$H_0: \beta_{SexoFem:ECivilcasado} = \beta_{SexoFem:ECivildivorciado} = \beta{SexoFem:ECivilviuvo} = 0$
+
+$H_a$: pelo menos um dos coeficientes é diferente de zero.
+
+2\. Teste de hipóteses para Regiao:
+
+$H_0: \beta_{SexoFem:Regiao1} = \beta_{SexoFem:Regiao2} = 0$
+
+$H_a$: pelo menos um dos coeficientes é diferente de zero.
+
+```{r teste_interacao, echo=FALSE}
+
+drop1(modelo_interacoes, test = "F")
+```
+
+Pelos resultados, temos que:
+
+-   SexoFem:ECivil
+
+    valor-p = 0,5017 \> $\alpha = 0,05$, portanto, não temos evidências suficientes para rejeitar $H_0$
+
+-   SexoFem:Regiao
+
+    valor-p = 0,00008 \< $\alpha = 0,05$, portanto, temos evidências suficientes para rejeitar $H_0$.
+
+Portanto, temos evidências de que a interação entre sexo e região é significativa com 95% de confiança.
+
+Logo, agora vamos realiar o método de seleção de variáveis pelo critério de Akaike para verificar se devemos retirar alguma delas do modelo.
+
+## Método de seleção de variáveis
+
+```{r selecao_akaike, echo=FALSE}
+
+library(MASS) # Permite a utilização desse modelo
+
+modelo_final = # Este é o nosso modelo final!
+  stepAIC(
+    modelo_interacoes,
+    direction = "backward"
+  )
+
+formula(modelo_final)
+```
+
+AIC --\> Valor para o critério de Akaike (o valor de início é 3328,11). Quanto menor esse valor de Akaike, melhor.
+
+Breve explicação:
+
+-   A linha de - Sexo:ECivil, indica que, estamos testando se podemos retirar a interação de sexo com estado civil, e esse valor AIC resultou em 3324,7 (melhorou).
+
+-   Já a linha do - ECivil ele testa se, ao retirar o estado civil, sem considerar a interação, o AIC melhora ou não (AIC = 3320,4 melhorou mais).
+
+-   Agora, a linha de - Sexo:Regiao, resultou em um valor de 3344,7 (piorou).
+
+-   A linha onde se refere \<none\> indica que ele esta testando o valor de AIC sem retirar nada.
+
+-   Cada step indica que o valor de AIC mudou em relação ao valor inicial, ou seja, estamos agora considerando o melhor valor desde o valor inicial. Por isso na primeira etapa o valor é 3328,11 e depois se torna 3320,4, pois é o nosso melhor valor de AIC até o momento.
+
+Obs: primeiro ele testa se, ao retirar considerando a interação, o AIC piora ou melhora (ele considera o teste sobre a(s) interação(ões) existente(s) antes de qualquer outro teste), para somente depois testar o coeficiente sem a interação. Se melhorar, devemos considerar a retirada, mas se o valor de AIC subir (piorar), deveriamos manter o coeficiente.
+
+#### Explicação da Tati sobre AIC
+
+StepAIC vai testando retiradas de variáveis no modelo e calculando o AIC. O AIC com cada retirada deve ser menor do que o AIC do modelo inicial daquela etapa para que a variável seja de fato retirada do modelo.
+
+Com isso, foram retiradas:
+
+-   Interação Sexo:Ecivil (Representada por: Sexo \* ECivil)
+
+-   ECivil (Representada por + ECivil)
+
+Logo, o modelo final contém: Sexo, Regiao e interação Sexo:Regiao
+
+## Modelo final
+
+```{r final, echo=FALSE}
+
+resumo3 = summary(modelo_final) # nosso modelo final
+tabela5 = round(resumo3$coefficients,2) # guarda
+# os coeficientes apenas com duas casas decimais
+tabela6 = round(confint(modelo_final, level = 0.95),2)
+# guarda o LI e LS com 95% de confiança para os 
+# coeficientes apenas com duas casas decimais
+
+kable(tabela5,caption="Estimativa dos coeficientes e teste de hipóteses com interação") # formata a 
+# tabela 5 e adiciona um título (caption)
+kable(tabela6,caption="Intervalo de confiança dos coeficientes com interação") # formata a tabela 6 e 
+# adiciona um título (caption)
+
+```
+
+## Tarefa para casa:
+
+Escrever a equação estimada e interpretar cada um dos coeficientes
+
+#### Equação Estimada:
+
+$$
+Investimentos = 210.356,57 - 151.352,06SexoFem + 356.163,31Regiao1
+$$ $$
+- 74.317,73Regiao2 - 206.776,20SexoFem:Regiao1 + 69.230,04SexoFem:Regiao2
+$$
+
+## R-quadrado (coeficiente de determinação)
+
+```{r calc_r2, echo=FALSE}
+cat("O valor do R-quadrado AJUSTADO é: ", round(resumo3$adj.r.squared*100,2),"%") # Adj é o ajustado
+
+cat("O valor do R-quadrado é: ", round(resumo3$r.squared*100,2),"%") # Sem ser o ajustado
+
+```
+
+Os valores não diferem muito pois só temos duas variáveis. Quando temos muitas variáveis, devemos sempre considerar o ajustado, pois se fizermos o r-quadrado normal, ele pode dar um valor muito alto somente pelo fato de termos várias variáveis.
+
+Obs: Para fazer a interpretação do quanto nosso modelo explica investimentos (nesse caso), devemos usar o valor do R-quadrado sem ajuste
+
+Portanto, temos que 60,43% da variabilidade dos investimentos dos clientes da amostra conseguiu ser explicada pelo modelo com sexo, região e interação entre sexo e região.
+
+## Previsão do investimento médio
+
+Queremos prever o investimento médio de homem, viúvo do Nordeste. Mas, como estado civil foi retirado do modelo, consideramos apenas homem do Nordeste:
+
+```{r previsao_final, echo=FALSE}
+newdata = data.frame(Sexo = "Masc", Regiao="2")
+
+tabela7=round(predict(modelo_final, newdata, interval = "confidence", level= 0.95),2)
+
+kable(tabela7,caption="Previsão e intervalo de confiança da previsão")
+
+```
+
+O investimento médio previsto de um homem do Nordeste é de R\$136.038,8, podendo variar entre R\$61.546,28 e R\$210.531,40.

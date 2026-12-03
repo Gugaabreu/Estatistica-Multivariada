@@ -1,0 +1,679 @@
+---
+title: "RLM - Dummies, Interação e Multicolinearidade (Imóveis)"
+author: "Estatística Multivariada - ESPM"
+date: "`r Sys.Date()`"
+output:
+  pdf_document: default
+  html_document:
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Regressão Linear Múltipla (RLM)
+
+O objetivo do estudo é identificar como o [Preco]{.underline} de imóveis (em mil reais) pode ser previsto com base nas variáveis [Bairro]{.underline} (Centro, Jardins ou Litoral), [Tipo]{.underline} (Casa ou Apartamento) e características físicas do imóvel ([AreaConstruida]{.underline}, [AreaTotal]{.underline}, [NumQuartos]{.underline}, [NumBanheiros]{.underline}, [NumVagas]{.underline}, [IdadeImovel]{.underline}, [DistanciaCentro]{.underline} e [IptuAnual]{.underline}). Use Centro e Casa como categorias de referência.
+
+Faça:
+
+a)  Com o arquivo Imoveis.xlsx construa variáveis *dummies*.
+
+b)  Construa o gráfico de interação entre Bairro e Tipo (apenas um diagnóstico visual, sem ajustar modelo ainda). Há indícios visuais de interação?
+
+c)  Ajuste o modelo completo (dummies + a interação identificada em b, se houver indícios + variáveis quantitativas), todos os termos de uma vez só. Calcule o VIF das variáveis quantitativas e resolva a multicolinearidade, retirando uma variável por vez (mantendo dummies e interação intactas).
+
+d)  Teste, dentro do modelo completo (já sem multicolinearidade), se a interação entre Bairro e Tipo é estatisticamente necessária. Em seguida, aplique o método de seleção de variáveis pelo critério de AIC (uma única rodada, com todos os termos como candidatos) para obter o modelo final.
+
+e)  Interprete os coeficientes do modelo final (centralizando nas médias, se necessário) e preveja o preço médio de um apartamento em Jardins com 100m² construídos, 3 quartos, 2 banheiros, 1 vaga, 10 anos de idade e 3km do centro.
+
+> **Atenção:** o gráfico do item b) é só um diagnóstico visual para decidir quais termos de interação faz sentido testar. A decisão estatística sobre manter ou não a interação deve ser tomada dentro do modelo completo (item d), não isoladamente — testar a interação sozinha antes de incluir as quantitativas pode levar a conclusões erradas (viés de variável omitida e um segundo critério de seleção "empilhado" sobre o primeiro).
+
+```{r leitura_dados, include=FALSE, warnings=FALSE, message=FALSE}
+library(tidyverse)
+library(readxl)
+library(knitr) # permite tabelas formatadas
+library(MASS) # permite realizar métodos de seleção de variáveis
+library(car)
+
+setwd("~/Downloads")
+dados=read_xlsx("Imoveis.xlsx")
+
+options(scipen=99)
+```
+
+## Comandos
+
+Cada codechunk a seguir está com eval=FALSE para não ser executado. Então, preencha o que for necessário em cada um deles e tire o eval=FALSE.
+
+### Etapa 1: variáveis dummies
+
+```{r dummies, echo=FALSE}
+dados$Bairro=factor(dados$Bairro, levels=c("Centro", "Jardins","Litoral"))
+
+dados$Tipo=factor(dados$Tipo, levels=c("Casa", "Apartamento"))
+
+# Centro e casa são referências
+```
+
+AS variáveis Bairro e Tipo foram identificadas e classificadas como dummies
+
+-   Bairro –\> Centro é a referência
+
+-   Tipo –\> Casa é a referência
+
+### Etapa 2: existe interação entre as qualitativas? (diagnóstico visual apenas)
+
+```{r interacao_qualis, echo=FALSE}
+with(dados,
+     interaction.plot(
+       x.factor     = Bairro,
+       trace.factor = Tipo,
+       response     = Preco,
+       fun          = mean,
+       type         = "b",
+       pch          = c(16, 17),
+       col          = c("blue", "red"),
+       lwd          = 2,
+       xlab         = "Bairro",
+       ylab         = "Preço médio",
+       trace.label  = "Tipo"
+     ))
+```
+
+Este gráfico é só um indício visual (médias brutas, sem controlar pelas quantitativas). Ele serve para decidir **quais** termos de interação valem a pena entrar como candidatos no modelo completo — a confirmação estatística fica para a Etapa 5, dentro do modelo cheio.
+
+Ao que o gráfico indica, existe sim uma interação entre Bairro e Tipo, sendo assim, vamos fazer um modelo com as interações:
+
+### Etapa 3: modelo completo, com TODOS os termos de uma vez (dummies + interação candidata + quantitativas)
+
+```{r modelo_inicial, echo=FALSE}
+# Inclua aqui, de uma só vez: as dummies, a interação identificada na Etapa 2
+# (se houver indícios) e todas as variáveis quantitativas.
+# Não ajuste um modelo só com as qualitativas antes deste - o teste da interação
+# e a seleção de variáveis devem ser feitos com todos os termos já presentes,
+# para não incorrer em viés de variável omitida nem empilhar duas seleções.
+modelo_inicial = lm(Preco ~ Bairro*Tipo+AreaConstruida+AreaTotal+NumQuartos+NumBanheiros+NumVagas+IdadeImovel+DistanciaCentro+IptuAnual, data= dados)
+
+# O r coloca todas as parcelas individuais + a interação somente ao usar quali1 * quali2
+
+summary(modelo_inicial)
+```
+
+Agora, o nosso modelo tem 14 variáveis ao todo, considerando as 12 variáveis fixas + as duas interações que foram testadas
+
+Agora realizamos o teste de hipóteses global novamente
+
+As hipóteses do teste de hipóteses global eram:
+
+$H_0$: modelo NÃO é útil
+
+$H_a$: modelo é útil
+
+Valor-p global \< 0,00000000000000022 \< $\alpha= 0,05$, rejeita-se $H_0$. Portanto o modelo é útil com 95% de confiança.
+
+```{r coefs_modelo_inicial, echo=FALSE}
+resumo = summary(modelo_inicial)
+tabela1 = round(resumo$coefficients,2) # guarda
+# os coeficientes apenas com duas casas decimais
+tabela2 = round(confint(modelo_inicial, level = 0.95),2)
+# guarda o LI e LS com 95% de confiança para os
+# coeficientes apenas com duas casas decimais
+
+kable(tabela1,caption="Estimativa dos coeficientes e teste de hipóteses do modelo inicial") # formata a
+# tabela 1 e adiciona um título (caption)
+kable(tabela2,caption="Intervalo de confiança dos coeficientes do modelo inicial") # formata a tabela 2 e
+# adiciona um título (caption)
+```
+
+Antes de avaliarmos o teste de hipóteses acima, temos que verificar se existe algum tipo de multicolinearidade entre as variáveis quantitativas, pois, se houver, temos que tratar primeiro a multicolinearidade, para então prosseguir com o modelo normalmente (considerando as qualis)
+
+Já existem indícios de que existe colinearidade, pois por exemplo, as variáveis NumQuartos e NumBanheiros parecem ter as mesmas "informações" mas um valor está positivo e o outro está negativo. Para entender melhor basta pensar que, como seria possível uma casa ter "menos quartos do que banheiros"?
+
+### Etapa 4: mapa de correlações entre as quantitativas
+
+```{r mapa_correlacoes, echo=FALSE}
+# Apenas as variáveis explicativas quantitativas
+dados_correl = dados  %>%
+  dplyr::select(
+    where(is.numeric),
+    -Preco
+  )
+
+matriz_correl = cor(dados_correl)
+
+library(corrplot) # install.packages("corrplot") caso não tenha instalado
+
+corrplot(
+  matriz_correl,
+  method = "color",
+  type = "upper",
+  order = "hclust",
+  diag = FALSE,
+  tl.col = "black",
+  tl.cex = 0.7
+)
+```
+
+Ao analisarmos o mapa de calor, podemos perceber que há uma concentração de alta correlação abaixo do mapa, ou seja, existe uma probabilidade de existir a multicolinearidade.
+
+Para ter certeza, vamos fazer a tabela de correlação.
+
+```{r tabela_correl, echo=FALSE}
+matriz_correl = cor(dados_correl)
+
+posicoes = which(
+  upper.tri(matriz_correl) &
+    abs(matriz_correl) >= 0.70,
+  arr.ind = TRUE
+)
+
+correlacoes_fortes = data.frame(
+  Variavel_1 = rownames(matriz_correl)[posicoes[, 1]],
+  Variavel_2 = colnames(matriz_correl)[posicoes[, 2]],
+  Correlacao = matriz_correl[posicoes]
+)
+
+correlacoes_fortes = correlacoes_fortes  %>%
+  arrange(desc(abs(Correlacao)))  %>%
+  mutate(Correlacao = round(Correlacao, 2))
+
+kable(
+  correlacoes_fortes,
+  caption = "Pares de variáveis com correlação absoluta maior ou igual a 0,70"
+)
+```
+
+Ao analisarmos a tabela de correlação, percebemos que, temos correlações fortes (\> 0,70) e também existem correlações muito fortes que estão próximas de 1
+
+### Etapa 5: VIF (Variance Inflation Factor)
+
+O VIF só é calculado para as variáveis QUANTITATIVAS. Monte um modelo à parte, apenas com elas (sem nenhuma dummy) — isso é necessário porque `car::vif()` muda para o modo GVIF sempre que algum termo do modelo tem mais de 1 grau de liberdade, o que acontece com QUALQUER qualitativa de 3+ categorias (não só com a interação). Como Bairro tem 3 categorias, incluí-lo no modelo do VIF (mesmo sem a interação) já dispararia o GVIF de novo.
+
+```{r vif, echo=FALSE}
+# install.packages("car") caso não tenha instalado
+
+# Modelo separado, SOMENTE com as variáveis quantitativas (nenhuma dummy aqui)
+modelo_vif = lm(Preco ~ AreaConstruida+AreaTotal+NumQuartos+NumBanheiros+NumVagas+IdadeImovel+DistanciaCentro+IptuAnual, data= dados)
+vif(modelo_vif)
+```
+
+Vemos que existem muitos VIF \>= 5, e como isso não pode acontecer, pois significa multicolinearidade, vamos ter que analisar qual é a variável explicativa que tem menos correlação com a variável resposta.
+
+```{r correl_resposta, echo=FALSE}
+dados_correl_resposta = dados  %>%
+  dplyr::select(
+    where(is.numeric),
+  )
+
+correlacoes_resposta = cor(
+  dados_correl_resposta
+)[, "Preco"]
+
+tabela_cor_resposta = data.frame(
+  Variavel = names(correlacoes_resposta),
+  Correlacao = as.numeric(correlacoes_resposta)
+) %>%
+  filter(Variavel != "Preco") %>%
+  arrange(desc(abs(Correlacao))) %>%
+  mutate(
+    Correlacao = round(Correlacao, 2)
+  )
+
+kable(
+  tabela_cor_resposta,
+  caption = "Correlações das variáveis explicativas com a variável resposta"
+)
+```
+
+A variável explicativa com a menor correlação com a variável resposta e que tenha um VIF \>=5 é a IptuAnual = 0.78.
+
+Então vamos retirar essa variável e ver se resolvemos os problemas de multicolinearidade:
+
+### Etapa 6: retirada iterativa das variáveis quantitativas com VIF \> 5
+
+Trabalhe em cima do `modelo_vif` (só quantitativas) até que todos os VIFs fiquem abaixo de 5.
+
+```{r modelo_multicolinearidade, echo=FALSE}
+modelo_vif2 = update( # atualize o numero a cada retirada
+  modelo_vif, # esse nome depende das etapas anteriores
+  . ~ . - IptuAnual
+)
+
+vif(modelo_vif2) # confira se já resolveu; repita a retirada se necessário
+```
+
+Ao retirar o IptuAnual, as outras duas variáveis que tem VIF \>= 5 continuaram, ou seja, teremos que ver qual é a variável explicativa que tenha menos relação com a variável resposta depois de "IptuAnual", essa variável é a "AreaTotal"
+
+```{r modelo_multicolinearidade2, echo=FALSE}
+modelo_vif3 = update( # atualize o numero a cada retirada
+  modelo_vif2, # esse nome depende das etapas anteriores
+  . ~ . - AreaTotal
+)
+
+vif(modelo_vif3) # confira se já resolveu; repita a retirada se necessário
+```
+
+Após remover essas duas variáveis, não sobraram mais VIF's que sejam \>= 5, ou seja, a multicolinearidade foi resolvida.
+
+Depois de resolver a multicolinearidade, monte o modelo COMPLETO definitivo (dummies + interação candidata + apenas as quantitativas que sobraram):
+
+```{r modelo_apos_multi, echo=FALSE}
+modelo_vif3 = lm(Preco ~ Bairro*Tipo+AreaConstruida+NumQuartos+NumBanheiros+NumVagas+IdadeImovel+DistanciaCentro, data= dados)
+
+
+resumo2 = summary(modelo_vif3)
+tabela3 = round(resumo2$coefficients,2) # guarda
+# os coeficientes apenas com duas casas decimais
+tabela4 = round(confint(modelo_vif3, level = 0.95),2)
+# guarda o LI e LS com 95% de confiança para os
+# coeficientes apenas com duas casas decimais
+
+kable(tabela3,caption="Estimativa dos coeficientes e teste de hipóteses") # formata a
+# tabela 3 e adiciona um título (caption)
+kable(tabela4,caption="Intervalo de confiança dos coeficientes") # formata a tabela 4 e
+# adiciona um título (caption)
+```
+
+Agora, que resolvemos a multicolinearidade podemos verificar se a interação entre as variáveis qualitativas melhoram ou não o nosso modelo!
+
+### Etapa 7: a interação é necessária? (agora dentro do modelo completo, já sem multicolinearidade)
+
+As interações melhoraram o modelo?
+
+Agora, vamos comparar o modelo aditivo (aquele inicial sem as interações) com o modelo interativo, para verificar se o modelo melhorou ou não depois das interações.
+
+Vamos realizar um teste de hipóteses para verificar se os efeitos de ambas as interações são diferentes de zero ou se pelo menos uma é diferente de zero:
+
+$H_0$: as interações não melhoraram o modelo
+
+$H_a$ as interações melhoraram o modelo
+
+```{r interacao_melhora, echo=FALSE}
+# Compara o modelo SEM a interação com o modelo COM a interação,
+# ambos já sem as variáveis redundantes (VIF alto)
+modelo_sem_interacao_final = update(modelo_vif3, . ~ . - Bairro:Tipo)
+
+anova(modelo_sem_interacao_final, modelo_vif3)
+```
+
+O valor-p do **modelo com a interação** é 0.0000000000001188482 \<= $\alpha = 0,05$ e, portanto, temos evidências para rejeitar $H_0$. Logo, com 95% de confiança, as interações melhoraram o modelo.
+
+Obs: esse teste nos diz que AO MENOS UMA das interações é diferente de 0.
+
+### Ambas as interações contribuem para essa melhora no modelo?
+
+Precisamos realizar testes de hipóteses de todos os coeficientes relacionados às interações de Tipo e Bairro.
+
+$H_0: \beta_{Apartamento:Litoral} = \beta_{Apartamento:Jardins} = 0$
+
+$H_a$: pelo menos um dos coeficientes é diferente de zero.
+
+```{r teste_interacao, echo=FALSE}
+# Testa em bloco cada conjunto de coeficientes (incluindo a interação)
+drop1(modelo_vif3, test = "F")
+```
+
+Pelos resultados, temos que:
+
+-   Apartamento:Bairro Valor-p = 34.4561518 $> \alpha = 0,05$ portanto, não temos evidências suficientes para rejeitar $H_0$
+
+Agora, vimos que a interação entre Tipo e Bairro não é significativa para o modelo (valor-p maior que alpha). Logo, vamos realiar o método de seleção de variáveis pelo critério de Akaike para verificar se devemos retirá-la do modelo.
+
+### Etapa 8: seleção de variáveis pelo critério de AIC — UMA ÚNICA RODADA
+
+Rode o `stepAIC` uma única vez, já com o modelo completo (dummies + interação + quantitativas, sem multicolinearidade). Ele decide, entre todos os termos, quais saem — inclusive a interação, se ela não ajudar o AIC.
+
+```{r selecao2, echo=FALSE}
+modelo_final =
+  stepAIC(
+    modelo_vif3, # atualize para o modelo sem multicolinearidade (Etapa 6)
+    direction = "backward"
+  )
+
+formula(modelo_final)
+```
+
+Pelo método de seleção de variáveis backward, a retirada de "NumBanheiros" conseguiu reduzir o AIC do modelo 3 (modelo ajustado após resolver a multicolinearidade). Logo, nosso modelo final agora possui 8 variáveis explicativas.
+
+Agora, vamos obter os coeficientes deste modelo:
+
+```{r coefs_modelo_selecao2, echo=FALSE}
+resumo3 = summary(modelo_final)
+tabela5 = round(resumo3$coefficients,2) # guarda
+# os coeficientes apenas com duas casas decimais
+tabela6 = round(confint(modelo_final, level = 0.95),2)
+# guarda o LI e LS com 95% de confiança para os
+# coeficientes apenas com duas casas decimais
+
+kable(tabela5,caption="Estimativa dos coeficientes e teste de hipóteses") # formata a
+# tabela 5 e adiciona um título (caption)
+kable(tabela6,caption="Intervalo de confiança dos coeficientes") # formata a tabela 6 e adiciona um título (caption)
+```
+
+Equação estimada:
+
+A equação estimada do modelo final após o método de seleção de variáveis é:
+
+$$
+Preço = 194.53 + 54.53BairroJardins + 17.17BairroLitoral +
+$$
+
+$$
+20.07TipoApartamento + 2.74AreaConstruida - 6.52NumQuartos -
+$$
+
+$$
+3.58NumVagas - 1.78IdadeImovel - 3.06DistanciaCentro +
+$$
+
+$$
+76.94BairroJardins:TipoApartamento-19.16BairroLitoral:TipoApartamento
+$$
+
+### Etapa 9: coeficiente de determinação
+
+```{r rquadrado, echo=FALSE}
+cat("O valor do R-quadrado AJUSTADO é: ", round(resumo3$adj.r.squared*100,2),"%") # atualize o numero do resumo
+
+cat("O valor do R-quadrado é: ", round(resumo3$r.squared*100,2),"%") # atualize o numero do resumo
+```
+
+Dado o valor do R-quadrado ajustado, temos indícios de que 92,85% da variabilidade dos preços dos imóveis conseguiu ser explicada pelo nosso modelo.
+
+Obs: Devemos utilizar o r-quadrado ajustado nessa atividade, pois temos muitas variáveis, ou seja, o r-quadrado normal pode ficar alto devido a quantidade de variáveis, dando uma falsa impressão de que a variabilidade dos preços da amostra está sendo mais explicada do que deveria pelo nosso modelo
+
+### Etapa 10: centralização nas médias das variáveis quantitativas
+
+Existem 2 situações para centralização:\
+1) a variável que está como dependente (y) não pode ser negativa e o intercepto deu negativo\
+2) as variáveis que estão como independentes (x´s) não podem assumir valor zero
+
+### Obs:
+
+1.  Se o Y não puder ser negativo (pelo contexto do problema) –\> centraliza
+
+<!-- -->
+
+2)  se os X´s não puderem ser negativos (pelo contexto do problema) --\> centraliza mesmo que o intercepto dê positivo
+
+No nosso caso, temos variáveis X's que estão com um comportamento negativo, então elas podem se encaixar na segunda situação. Sendo assim, vamos centralizar a equação
+
+Interprete os coeficientes do modelo final e preveja o preço médio de um apartamento em Jardins com 100m² construídos, 3 quartos, 2 banheiros, 1 vaga, 10 anos de idade e 3km do centro
+
+### Importante:
+
+Lembrar que, removemos 2 variáveis por conta do VIF na etapa 6, ou seja, a partir desta etapa, não devemos mais considerar essas duas variáveis em qualquer outra etapa que fizermos (centralização, estimar equação, previsão, etc.)
+
+Nosso modelo depois de retirar a multicolinearidade ficou apenas com 9 variáveis. Logo, vamos trabalhar apenas com essas 9 variáveis
+
+```{r centralizacao, echo=FALSE}
+variaveis_quantitativas = c( # Menos a variável resposta Y
+  "AreaConstruida",
+  "NumQuartos",
+  "NumBanheiros",
+  "NumVagas",
+  "IdadeImovel",
+  "DistanciaCentro"
+) # indique todas as variáveis quantitativas do modelo final
+
+# Centralização das variáveis quantitativas
+dados_cent = dados %>% #indique o dataframe
+  mutate(
+    across(
+      all_of(variaveis_quantitativas),
+      ~ .x - mean(.x, na.rm = TRUE),
+      .names = "{.col}_cent"
+    )
+  )
+
+# Nomes das variáveis centralizadas
+variaveis_centralizadas = paste0(
+  variaveis_quantitativas,
+  "_cent"
+)
+
+# Fórmula do modelo
+formula_centralizada = reformulate(
+  c(variaveis_centralizadas, "Bairro", "Tipo"), # inclua as qualitativas do modelo final
+  response = "Preco" # indique a variável resposta
+)
+
+# Estimação do modelo
+modelo_cent = lm(
+  formula_centralizada,
+  data = dados_cent
+)
+
+# Resultados
+resumo_cent = summary(modelo_cent)
+
+tabela7 = round(
+  resumo_cent$coefficients,
+  2
+)
+
+tabela8 = round(
+  confint(modelo_cent, level = 0.95),
+  2
+)
+
+kable(
+  tabela7,
+  caption = "Estimativas dos coeficientes do modelo centralizado"
+)
+
+kable(
+  tabela8,
+  caption = "Intervalos de confiança dos coeficientes do modelo centralizado"
+)
+
+# Médias utilizadas na centralização
+tabela_medias = data.frame(
+  Variavel = variaveis_quantitativas,
+  Media = unname(
+    sapply(
+      dados[variaveis_quantitativas],
+      mean,
+      na.rm = TRUE
+    )
+  )
+) %>%
+  mutate(
+    Media = round(Media, 2)
+  )
+
+kable(
+  tabela_medias,
+  row.names = FALSE,
+  caption = "Médias utilizadas na centralização das variáveis"
+)
+```
+
+### Nova equação estimada:
+
+$$
+Preço = 426.44 + 2.18(AreaConstruida+117.12) + 7.54(NumQuartos+3.59) +
+$$
+
+$$
+4.97(NumBanheiros+2.34) - 2.81(NumVagas - 7.17) - 1.70(IdadeImovel+19.10) -
+$$
+
+$$
+2.98(DistanciaCentro+3.96) + 97.52BairroJardins + 5.04BairroLitoral + 42.11TipoApartamento
+$$
+
+#### Interpretação da equação
+
+Interpretação do intercepto:
+
+O preço médio do imóvel é 426.44 para pessoas que moram em uma casa no centro, quando a área construida é de 117.12m² e a área total é de 158.22, o número de quartos é 3.59, o número de banheiros é de 2.34 e o número de vagas é 1.56, a idade do imóvel é 19.10 anos, a distância do centro é de 3.96km e o Iptu Anual é de 1430.17R\$
+
+E qual seria a intepretação considerando a variável TipoApartamento?
+
+-   Há um aumento estimado de 42.11R\$ para pessoas que moram em apartamentos em relação as que moram em casa
+
+Qual seria a interpretação para a variável DistanciaCentro?
+
+-   Há uma queda de 2.98R\$ a cada 1k a mais de distância do centro (considerando que a variável seja relacionada a km)
+
+Qual seria a interpretação para a variável BairroJardins?
+
+-   Há um aumento de 97.52R\$ para pessoas que moram no bairro de jardins em relação as que moram no bairro do centro
+
+### Etapa 11: previsão (modelo NÃO centralizado)
+
+Vamos primeiro realizar a previsão sobre a média:
+
+```{r previsao_modelo_media, echo=FALSE}
+# Vamos estimar o preço médio, logo ele não entra nos ()
+newdata = data.frame(
+  AreaConstruida = 100,
+  # Como a AreaTotal não foi informada, não vamos colocá-la
+  NumQuartos = 3,
+  NumBanheiros = 2,
+  NumVagas = 1,
+  IdadeImovel = 10,
+  DistanciaCentro = 3,
+  # Como IptuAnual não foi informado, não vamos colocá-lo
+  Bairro="Jardins",
+  Tipo="Apartamento"
+)
+
+tabela9=round(predict(modelo_final, newdata, interval = "confidence", level= 0.95),2) # verifique o nome do modelo
+
+kable(tabela9,caption="Estimativa média e intervalo de confiança")
+```
+
+Agora, vamos realizar a mesma previsão, mas de modo individual:
+
+```{r previsao_modelo_individual, echo=FALSE}
+newdata = data.frame(
+  AreaConstruida = 100,
+  # Como a AreaTotal não foi informada, não vamos colocá-la
+  NumQuartos = 3,
+  NumBanheiros = 2,
+  NumVagas = 1,
+  IdadeImovel = 10,
+  DistanciaCentro = 3,
+  # Como IptuAnual não foi informado, não vamos colocá-lo
+  Bairro="Jardins",
+  Tipo="Apartamento"
+)
+
+tabela10=round(predict(modelo_final, newdata, interval = "prediction", level= 0.95),2) # verifique o nome do modelo
+
+kable(tabela10,caption="Estimativa individual e intervalo de predição")
+```
+
+### Etapa 12: previsão (modelo CENTRALIZADO)
+
+Vamos primeiro realizar a previsão sobre a média:
+
+```{r previsao_centralizada_media, echo=FALSE}
+valores_previsao = data.frame(
+  AreaConstruida = 100,
+  # Como a AreaTotal não foi informada, não vamos colocá-la
+  NumQuartos = 3,
+  NumBanheiros = 2,
+  NumVagas = 1,
+  IdadeImovel = 10,
+  DistanciaCentro = 3,
+  # Como IptuAnual não foi informado, não vamos colocá-lo
+  Bairro="Jardins",
+  Tipo="Apartamento"
+)
+
+newdata = valores_previsao %>%
+  mutate(
+    across(
+      all_of(variaveis_quantitativas),
+      ~ .x - mean(
+        dados[[cur_column()]],
+        na.rm = TRUE
+      ),
+      .names = "{.col}_cent"
+    )
+  ) %>%
+  dplyr::select(
+    all_of(variaveis_centralizadas),
+    Bairro,
+    Tipo
+  )
+
+tabela9 = predict(
+  modelo_cent, # verifique o nome do modelo
+  newdata = newdata,
+  interval = "confidence",
+  level = 0.95
+) %>%
+  as.data.frame() %>%
+  mutate(
+    across(
+      everything(),
+      ~ round(.x, 2)
+    )
+  )
+
+kable(
+  tabela9,
+  row.names = FALSE,
+  caption = "Estimativa média e intervalo de confiança de 95%"
+)
+```
+
+Agora, vamos realizar a mesma previsão, mas de modo individual:
+
+```{r previsao_centralizada_individual, echo=FALSE}
+valores_previsao = data.frame(
+  AreaConstruida = 100,
+  # Como a AreaTotal não foi informada, não vamos colocá-la
+  NumQuartos = 3,
+  NumBanheiros = 2,
+  NumVagas = 1,
+  IdadeImovel = 10,
+  DistanciaCentro = 3,
+  # Como IptuAnual não foi informado, não vamos colocá-lo
+  Bairro="Jardins",
+  Tipo="Apartamento"
+)
+
+newdata = valores_previsao %>%
+  mutate(
+    across(
+      all_of(variaveis_quantitativas),
+      ~ .x - mean(
+        dados[[cur_column()]],
+        na.rm = TRUE
+      ),
+      .names = "{.col}_cent"
+    )
+  ) %>%
+  dplyr::select(
+    all_of(variaveis_centralizadas),
+    Bairro,
+    Tipo
+  )
+
+tabela10 = predict(
+  modelo_cent, # verifique o nome do modelo
+  newdata = newdata,
+  interval = "prediction",
+  level = 0.95
+) %>%
+  as.data.frame() %>%
+  mutate(
+    across(
+      everything(),
+      ~ round(.x, 2)
+    )
+  )
+
+kable(
+  tabela10,
+  row.names = FALSE,
+  caption = "Estimativa individual e intervalo de predição de 95%"
+)
+```

@@ -1,0 +1,281 @@
+---
+title: "Aula 00 - Revisão de RLS"
+author: "Estatística Multivariada - ESPM"
+date: "2026-08-05"
+output:
+  pdf_document: default
+  html_document:
+    df_print: paged
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## REVISÃO - Regressão Linear Simples
+
+A sua empresa está sendo acusada de praticar uma política de RH que discrimina as mulheres.
+
+Para justificar a acusação, apresentou-se uma lista de salários (em mil reais) de uma amostra de funcionários, além do seu tempo no emprego e a qualificação necessária para a função exercida (ensino médio (Medio) ou superior (Superior)).
+
+Você tem motivos para se preocupar?
+
+Verifique:
+
+a)  A empresa tem uma política salarial que varia em função do tempo no emprego?
+
+b)  Caso a empresa tenha uma política salarial que varia em função do tempo no emprego, ela é a mesma para homens e mulheres?
+
+[Base de dados]{.underline}: Discriminacao.xlsx
+
+[Arquivo para relatório]{.underline}: Aula 00 – Revisao de RLS.rmd
+
+```{r leitura_dados, include=FALSE}
+library(tidyverse)
+# SUBSTITUA O COMANDO ABAIXO PARA O DIRETÓRIO DE VOCÊS!
+#setwd("~/Downloads")
+setwd("~/Downloads")
+library(readxl)
+dados=read_xlsx("Discriminacao.xlsx")
+library(knitr) # permite tabelas formatadas
+```
+
+## Comandos
+
+Cada codechunk a seguir está com eval=FALSE para não ser executado. Então, preencha o que for necessário em cada um deles e tire o eval=FALSE.
+
+```{r dispersao, eval=FALSE}
+ggplot(nome_dataframe, 
+       aes(y = variavel_QUANTI_DEPENDENTE, x= variável_QUANTI_INDEPENDENTE)) + 
+  geom_point(color="cor") + 
+  labs(title = "Título principal", x = "Título do eixo X", y = "Título do eixo Y") + 
+  geom_smooth(method="lm",se=FALSE,color="cor da linha")
+```
+
+```{r correl, eval=FALSE}
+cat("A correlação é: ",
+    round(cor(dataframe$QUANTI_X, dataframe$QUANTI_Y),2))
+```
+
+```{r coefs_modelo_completo, eval=FALSE}
+modelo = lm(QUANTI_Y ~ QUANTI_X, data= dataframe) 
+resumo = summary(modelo)
+tabela1 = round(resumo$coefficients,2) # guarda
+# os coeficientes apenas com duas casas decimais
+tabela2 = round(confint(modelo, level = 0.95),2)
+# guarda o LI e LS com 95% de confiança para os 
+# coeficientes apenas com duas casas decimais
+
+kable(tabela1,caption="Estimativa dos coeficientes e teste de hipóteses") # formata a 
+# tabela 1 e adiciona um título (caption)
+kable(tabela2,caption="Intervalo de confiança dos coeficientes") # formata a tabela 2 e 
+# adiciona um título (caption)
+```
+
+```{r previsao_modelo_completo, eval=FALSE}
+newdata = data.frame(variável_QUANTI_INDEPENDENTE = c(xp)) # Insira o(s) valor(es) desejado(s) da 
+# variável quantitativa independente no lugar de xp
+
+tabela3=round(predict(modelo, newdata, interval = "confidence", level= 0.95),2)
+
+kable(tabela3,caption="Previsão e intervalo de confiança da previsão")
+
+```
+
+```{r coefs_modelo_sem_intercepto, eval=FALSE}
+modelo2 = lm(QUANTI_y ~ QUANTI_x - 1, data=dataframe) 
+resumo2 = summary(modelo2)
+tabela3 = round(resumo2$coefficients,2) # guarda # os coeficientes apenas com duas casas decimais
+tabela4 = round(confint(modelo2, level = 0.95),3) # guarda o LI e LS com 95% de confiança para 
+# os coeficientes apenas com duas casas decimais
+
+kable(tabela3,caption="Estimativa dos coeficientes e teste de hipóteses do modelo sem intercepto") # formata a tabela 1 e adiciona um 
+# título (caption)
+kable(tabela4,caption="Intervalo de confiança dos coeficientes do modelo sem intercepto") 
+# formata a tabela 2 e adiciona um título (caption)
+
+```
+
+```{r coefs_modelo_centralizado, eval=FALSE}
+xnovo = nome_dataframe$variável_QUANTI_INDEPENDENTE -mean(nome_dataframe$variável_QUANTI_INDEPENDENTE) 
+modelo2 = lm(variável_QUANTI_DEPENDENTE ~ xnovo, data= nome_base) 
+resumo2 = summary(modelo2)
+tabela3 = round(resumo2$coefficients,2) # guarda os coeficientes apenas com duas casas decimais
+tabela4 = round(confint(modelo2, level = 0.95),3) # guarda o LI e LS com 95% de confiança para os coeficientes apenas com duas casas decimais
+
+kable(tabela3,caption="Estimativa dos coeficientes e teste de hipóteses do modelo sem intercepto") # formata a tabela 1 e adiciona um título (caption)
+kable(tabela4,caption="Intervalo de confiança dos coeficientes do modelo sem intercepto") # formata a tabela 2 e adiciona um título (caption)
+
+cat("A média de x é: ", round(mean(nome_dataframe$variável_QUANTI_INDEPENDENTE),2))
+
+```
+
+```{r previsao_modelo_centralizado, eval=FALSE}
+xp=INDIQUE O VALOR PARA PREVISÃO
+xpnovo = xp-mean(nome_dataframe$variável_QUANTI_INDEPENDENTE) 
+newdata = data.frame(xnovo = c(xpnovo ))
+tabela5=round(predict(modelo2, newdata, interval = "confidence", level= 0.95),2)
+
+kable(tabela5,caption="Previsão e intervalo de confiança da previsão do modelo centralizado na média de x")
+
+```
+
+## Análise Descritiva (Dispersão e Correlação)
+
+```{r dispersao1, echo=FALSE}
+ggplot(dados, 
+       aes(y = Salario, x= Tempo)) + 
+  geom_point(color="blue") + 
+  labs(title = "Existe política salarial?", x = "Tempo no emprego (anos)", y = "Salário (mil reais)") + 
+  geom_smooth(method="lm",se=FALSE,color="red")
+```
+
+```{r correl1, echo=FALSE}
+cat("A correlação é: ",
+    round(cor(dados$Tempo, dados$Salario),2))
+```
+
+Parece existir uma política salarial nesta empresa em que quanto mais tempo no emprego o funcionário tem, maior tende a ser o seu salário. Ainda, temos que essa associação entre tempo no emprego e salário é forte (correlação = 0,88).
+
+## Equação Estimada
+
+Agora, queremos obter a possível relação entre tempo e salário na forma:
+
+$$y=b0+b1x$$
+
+```{r coefs_modelo_completo1, echo=FALSE}
+modelo = lm(Salario ~ Tempo, data= dados) 
+resumo = summary(modelo)
+tabela1 = round(resumo$coefficients,2) # guarda
+# os coeficientes apenas com duas casas decimais
+tabela2 = round(confint(modelo, level = 0.95),2)
+# guarda o LI e LS com 95% de confiança para os 
+# coeficientes apenas com duas casas decimais
+
+kable(tabela1,caption="Estimativa dos coeficientes e teste de hipóteses") # formata a 
+# tabela 1 e adiciona um título (caption)
+kable(tabela2,caption="Intervalo de confiança dos coeficientes") # formata a tabela 2 e 
+# adiciona um título (caption)
+```
+
+Pela Tabela 1, temos que a equação estimada é:
+
+$$Salario = 22,82+1,32Tempo$$
+
+## Testes de Hipóteses
+
+Precisamos verificar se a equação estimada é válida para representar uma política salarial para TODOS os funcionários desta empresa, ou seja, para toda população.
+
+O primeiro teste de hipóteses a ser realizado é:
+
+$H_0:\beta1=0$ (não existe relação entre tempo no emprego e salário dos funcionários desta empresa)
+
+$H_a: \beta1\neq0$ (existe relação entre tempo no emprego e salário dos funcionários desta empresa)
+
+Como o valor-p deste coeficiente é 0 e é menor do que o nível de significância (alfa) que é 5%, rejeitamos H0. Portanto, com 95% de confiança, temos evidências de que o tempo no emprego influencia o salário dos funcionários desta empresa.
+
+Agora, podemos realizar o segundo teste de hipóteses:
+
+$H_0: \beta0=0$ (o salário esperado de um funcionário que acabou de entrar nesta empresa é de 0 reais)
+
+$H_a: \beta0 \neq0$ (o salário esperado de um funcionário que acabou de entrar nesta empresa é diferente de 0 reais)
+
+Como o valor-p deste coeficiente também é 0, rejeitamos novamente H0. Portanto, o salário esperado de um funcionário que acabou de entrar nesta empresa é diferente de 0 reais.
+
+Logo, a equação estimada é válida e podemos interpretar os coeficientes no contexto desta empresa:
+
+$$Salario = 22,82+1,32Tempo$$
+
+- 22,82: salário esperado (em mil reais) de um funcionário que acabou de entrar nesta empresa, podendo variar entre 20,17 e 25,48 mil reais, com 95% de confiança
+
+- 1,32: acréscimo esperado no salário (em mil reais) a cada 1 ano adicional de tempo no emprego nesta empresa, podendo variar entre 1,10 e 1,55 mil reais, com 95% de confiança
+
+## Mulheres
+
+```{r filtros, echo=FALSE}
+mulheres=filter(dados, Genero=="F")
+homens=filter(dados, Genero=="M")
+```
+
+```{r dispersao2, echo=FALSE}
+ggplot(mulheres,         
+       aes(y = Salario, x= Tempo)) +    geom_point(color="blue") +    
+  labs(title = "Existe política salarial para as mulheres?", x = "Tempo no emprego (anos)", y = "Salário (mil reais)") +    
+  geom_smooth(method="lm",se=FALSE,color="red")
+```
+
+```{r correl2, echo=FALSE}
+cat("A correlação é: ",     
+    round(cor(mulheres$Tempo, mulheres$Salario),2))
+```
+
+## Equação Estimada
+
+Agora, queremos obter a possível relação entre tempo e salário das mulheres na forma:
+
+$$y=b0+b1x$$
+
+```{r coefs_modelo_completo2, echo=FALSE}
+modelo = lm(Salario ~ Tempo, data= mulheres)  
+resumo = summary(modelo) 
+tabela1 = round(resumo$coefficients,2) # guarda # os coeficientes apenas com duas casas decimais 
+tabela2 = round(confint(modelo, level = 0.95),2) # guarda o LI e LS com 95% de confiança para os  # coeficientes apenas com duas casas decimais  
+kable(tabela1,caption="Estimativa dos coeficientes e teste de hipóteses") # formata a  # tabela 1 e adiciona um título (caption) 
+kable(tabela2,caption="Intervalo de confiança dos coeficientes") # formata a tabela 2 e  
+# adiciona um título (caption)
+```
+
+## Homens
+
+```{r dispersao3, echo=FALSE}
+ggplot(homens,                 
+       aes(y = Salario, x= Tempo)) +    geom_point(color="blue") +       
+  labs(title = "Existe política salarial para os homens?", x = "Tempo no emprego (anos)", y = "Salário (mil reais)") +       
+  geom_smooth(method="lm",se=FALSE,color="red")
+```
+
+```{r correl3, echo=FALSE}
+cat("A correlação é: ",          
+    round(cor(homens$Tempo, homens$Salario),2))
+```
+
+Agora, queremos obter a possível relação entre tempo e salário das mulheres na forma:
+
+$$y=b0+b1x$$
+
+```{r coefs_modelo_completo3, echo=FALSE}
+modelo = lm(Salario ~ Tempo, data= homens)   
+resumo = summary(modelo)  
+tabela1 = round(resumo$coefficients,2) # guarda # os coeficientes apenas com duas casas decimais  
+tabela2 = round(confint(modelo, level = 0.95),2) # guarda o LI e LS com 95% de confiança para os  # coeficientes apenas com duas casas decimais   
+kable(tabela1,caption="Estimativa dos coeficientes e teste de hipóteses") # formata a  # tabela 1 e adiciona um título (caption)  
+kable(tabela2,caption="Intervalo de confiança dos coeficientes") # formata a tabela 2 e   # adiciona um título (caption)
+```
+
+## Gráfico de Dispersão Conjunto
+
+```{r dispersao4, echo=FALSE}
+ggplot(dados, aes(y = Salario, x= Tempo, color=Genero)) + geom_point(alpha=0.3) + scale_color_brewer(palette="Set1",name="Gênero") + labs(title = "Há discriminação?", x = "Tempo no emprego (anos)", y = "Salário (mil reais)") + geom_smooth(method="lm",se=FALSE)
+```
+
+## RLM (Regressão Linear Múltipla)
+
+Com a regressão linear múltipla, seria possível incluir e testar se há diferença de gênero na política salarial desta empresa:
+
+```{r dummies, echo=FALSE}
+dados$Genero=factor(dados$Genero, levels=c("F", "M"))
+```
+
+```{r rlm, echo=FALSE}
+modelo = lm(Salario ~ Tempo+Genero, data= dados)   
+# Como tenho mais de um X, agora só vamos somando
+summary(modelo)  
+```
+
+```{r rlm2, echo=FALSE}
+resumo = summary(modelo) # o número do modelo vai ser o mesmo que utilizou para o teste de hipóteses anterior
+tabela4 = round(resumo$coefficients,3) # guarda os coeficientes apenas com três casas decimais
+tabela5 = round(confint(modelo, level = 0.95),3) # guarda o LI e LS com 95% de confiança para os coeficientes apenas com três casas decimais
+kable(tabela4,caption="Estimativa dos coeficientes e teste de hipóteses")
+kable(tabela5,caption="Intervalo de confiança dos coeficientes")
+```

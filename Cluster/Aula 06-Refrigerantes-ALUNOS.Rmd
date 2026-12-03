@@ -1,0 +1,656 @@
+---
+title: "Aula 06 - Segmentação: pesquisa de refrigerantes"
+author: "Estatística Multivariada - ESPM"
+date: "`r format(Sys.Date(), '%d/%m/%Y')`"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 8,
+  fig.height = 5,
+  dpi = 120
+)
+
+options(
+  scipen = 9999,
+  encoding = "UTF-8"
+)
+```
+
+# Objetivo do estudo
+
+Um estudo avaliou como consumidores percebem três marcas de refrigerante. Cada respondente atribuiu notas a sete afirmações relacionadas a sabor, saúde e capacidade de saciar a sede.
+
+O objetivo da segmentação é formar grupos de avaliações semelhantes sem utilizar previamente a marca como critério de agrupamento. Depois de formar os grupos, utilizaremos a marca apenas para ajudar na interpretação.
+
+As variáveis são:
+
+-   `X1`, `X4` e `X6`: itens relacionados a sabor;
+-   `X2` e `X5`: itens relacionados a saúde;
+-   `X3` e `X7`: itens relacionados a sede.
+
+# Pacotes
+
+```{r pacotes, echo=FALSE}
+library(tidyverse)
+library(readxl)
+library(knitr)
+library(cluster)
+library(pheatmap)
+library(ClusterR)
+library(mclust)
+library(writexl)
+```
+
+# Parâmetros do exercício
+
+As escolhas que precisam ser adaptadas em outra base ficam concentradas neste bloco.
+
+```{r parametros, echo=FALSE}
+arquivo_dados = "Aula 06.xlsx"
+aba_dados = "Refrigerantes"
+
+variavel_id = "Cod_respondente"
+variavel_rotulo = "MARCA"
+variaveis_cluster = paste0("X", 1:7) # Todas as variáveis começam com X, então usamos a função paste com X de 1 até 7 (x1, x2, x3...)
+
+semente = 123 # pode ser qualquer número, importante pra não ficar aleatorizando o dado
+
+
+```
+
+# Leitura da base e verificações básicas
+
+```{r leitura, echo=FALSE}
+# Substitua pelo caminho da pasta em que estão o Rmd e a planilha
+setwd("~/Downloads")
+
+dados = read_xlsx(
+  arquivo_dados,
+  sheet = aba_dados
+)
+
+variaveis_necessarias = c(
+  variavel_id,
+  variavel_rotulo,
+  variaveis_cluster
+)
+
+if (!all(variaveis_necessarias %in% names(dados))) {
+  ausentes = setdiff(variaveis_necessarias, names(dados))
+  stop(
+    paste(
+      "As seguintes variáveis não existem na base:",
+      paste(ausentes, collapse = ", ")
+    )
+  )
+}
+
+if (anyNA(dados[variaveis_cluster])) {
+  stop("Existem valores ausentes nas variáveis usadas na segmentação.")
+} # Se tiver, teriamos q dar um drop na
+
+```
+
+# Matriz de análise e padronização
+
+```{r matriz, echo=FALSE}
+dados_cluster = dados %>%
+  select(all_of(variaveis_cluster)) # Pega só as colunas x1 até x7
+
+matriz_padronizada = dados_cluster %>%
+  mutate(
+    across(
+      everything(),
+      ~ as.numeric(scale(.x))
+    )
+  ) %>%
+  as.matrix() # calcula o z-score e coloca na matriz
+
+rotulos_observacoes = paste(
+  dados[[variavel_rotulo]], # Coca, fanta ou sprite
+  dados[[variavel_id]], # Número do respondente, 1, 2, 3...
+  sep = "_" # Coca_1, Sprite_2...
+)
+
+rownames(matriz_padronizada) = rotulos_observacoes # Cada linha da base de dados vai ser identificada com a marca e o nome do respondente
+
+```
+
+# Agrupamento hierárquico
+
+O agrupamento hierárquico começa com cada observação em um grupo separado e realiza uniões sucessivas. O dendrograma registra a sequência e a distância em que essas uniões aconteceram.
+
+Utilizaremos a distância euclidiana e o método de Ward. O método de Ward busca uniões que produzam o menor aumento possível na variabilidade interna dos grupos.
+
+```{r hierarquico, echo=FALSE}
+distancias = dist( # Calculando a distância euclidiana
+  matriz_padronizada, # Usando os dados padronizados
+  method = "euclidean" # Método euclidiano
+)
+
+ajuste_hierarquico = hclust( # Faz o agrupamento a partir da distância
+  distancias,
+  method = "ward.D2" # Faz a união pelo método de ward (calcula o centróide do grupo e coloca os próximos no grupo mantendo a menor variabilidade)
+)
+
+plot(
+  ajuste_hierarquico, # Gráfico com as uniões
+  labels = rownames(matriz_padronizada),
+  main = "Dendrograma pelo método de Ward",
+  xlab = "Marca e respondente",
+  ylab = "Distância",
+  cex = 0.55,
+  hang = -1
+)
+```
+
+O eixo vertical não representa uma variável original. Ele mostra a distância ou perda de homogeneidade associada a cada união. Saltos grandes indicam que grupos relativamente distintos estão sendo reunidos.
+
+Quando há um salto muito grande (de um agrupamento de 6 foi para 15) quer dizer que ele está tentando unir dois grupos muito distintos, forçando uma união, então não podemos deixar isso acontecer.
+
+## Identificação dos grupos hierárquicos
+
+A inspeção do dendrograma sugere uma solução preliminar com três grupos. Somente agora, depois de observar as distâncias entre as uniões, definimos o número de clusters que será utilizado para cortar a árvore.
+
+```{r corte_hierarquico, echo=FALSE}
+numero_clusters = 3 # INDICAR A QTD VISUALIZADA DE GRUPOS NO GRÁFICO ANTERIOR
+
+plot( # Refaz o gráfico
+  ajuste_hierarquico,
+  labels = rownames(matriz_padronizada),
+  main = "Dendrograma pelo método de Ward",
+  xlab = "Marca e respondente",
+  ylab = "Distância",
+  cex = 0.55,
+  hang = -1
+)
+
+rect.hclust( # Faz retângulos de acordo com o número de clusters informados (3 grupos)
+  ajuste_hierarquico,
+  k = numero_clusters,
+  border = "#B0003A"
+)
+
+grupos_hierarquicos = cutree(
+  ajuste_hierarquico,
+  k = numero_clusters
+)
+
+dados_hierarquicos = dados %>% # Nova coluna no df indicando o grupo que o respondente pertence (1, 2 ou 3)
+  mutate(
+    Cluster_hierarquico = factor(grupos_hierarquicos)
+  )
+
+composicao_hierarquica = dados_hierarquicos %>%
+  dplyr::count(
+    Cluster_hierarquico,
+    .data[[variavel_rotulo]],
+    name = "Quantidade"
+  ) %>%
+  group_by(Cluster_hierarquico) %>%
+  mutate(
+    Proporcao = Quantidade / sum(Quantidade)
+  ) %>%
+  ungroup() # Calcula uma proporção
+
+kable(
+  composicao_hierarquica,
+  digits = 3,
+  caption = "Composição dos grupos hierárquicos"
+)
+```
+
+**Na tabela, podemos observar que:**
+
+Para cada grupo (cluster) temos um agrupamento de todas as marcas que aparecem naquele grupo, a quantidade de vezes que aparece e qual a sua proporção em relação ao total daquele grupo.
+
+1.  No cluster 1, temos a presença das 3 marcas, sendo Fanta a predominante com 76,5%
+2.  No cluster 2, temos a presença da marca Coca e Sprite, sendo sprite a predominante com 94,4%
+3.  No cluster 3, temos a presença apenas da marca Coca, predominante com 100%
+
+# Mapa de calor
+
+O mapa de calor apresenta simultaneamente o perfil das observações e a proximidade entre os itens. Cores intensas indicam valores padronizados mais altos ou mais baixos, conforme a escala apresentada no gráfico.
+
+```{r mapa_calor, echo=FALSE}
+anotacao_linhas = data.frame(
+  Cluster = factor(grupos_hierarquicos) # Indicação de qual é o grupo
+)
+
+rownames(anotacao_linhas) = rownames(matriz_padronizada) # Utilizando os nomes da matriz (marca_resp) nas linhas
+
+pheatmap(
+  matriz_padronizada,
+  cluster_rows = ajuste_hierarquico,
+  cluster_cols = TRUE,
+  annotation_row = anotacao_linhas,
+  show_rownames = TRUE,
+  fontsize_row = 6,
+  main = "Perfis padronizados das avaliações"
+)
+```
+
+Como estamos usando dados padronizados, nossa média é 0, então temos uma avaliação positiva (mais vermelho, acima da média) ou negativa (mais azul, abaixo da média)
+
+Temos a separação de cada grupo na esquerda, categorizado como cluster. Apresenta o conjunto de respostas do determinado grupo
+
+**As variáveis falam sobre:**
+
+1.  X1, X2 e X6 **–\> *Sabor***
+2.  X3 e X7 **–\> *Sede***
+3.  X2 e X5 **–\> *Saúde***
+
+**Para o grupo 1 (Fanta predominante), temos que:**
+
+1.  Em relação ao sabor, temos um azul mais claro
+2.  Em relação a sede temos um amarelo e vermelho intenso
+3.  Em relação a saúde temos um amarelo
+
+**Conclusão inicial para o grupo 1:**
+
+As percepções do grupo 1 são: é um refrigerante que mata mais a sede (está acima da média), não há uma percepção entre ser saudável ou não (está praticamente na média) e ainda, não é muito saboroso (está abaixo da média)
+
+**Obs:** O agrupamento das colunas deve ser interpretado como uma evidência exploratória. Neste exemplo, esperamos observar proximidade entre os itens definidos previamente como sabor, saúde e sede.
+
+# K-means
+
+O k-means exige que o número de grupos seja informado antes do ajuste. O algoritmo alterna duas etapas:
+
+1.  atribui cada observação ao centroide mais próximo;
+2.  recalcula cada centroide como a média das observações alocadas naquele grupo.
+
+O processo termina quando as alocações deixam de mudar ou quando o limite de iterações é atingido.
+
+**Obs:** K é o número de grupos
+
+```{r kmeans, echo=FALSE}
+set.seed(semente) # Usa a semente do início (123)
+
+ajuste_kmeans = kmeans(
+  matriz_padronizada, # Usa os dados padronizados
+  centers = numero_clusters, # Para que saiba o número de grupos
+  nstart = 50,
+  iter.max = 100 # Tente no máximo 100 trocas
+)
+
+dados_segmentados = dados %>%
+  mutate(
+    Cluster = factor(ajuste_kmeans$cluster)
+  )
+```
+
+O argumento `nstart = 50` repete o algoritmo a partir de 50 conjuntos de centroides iniciais e conserva a solução com menor variabilidade interna. Isso reduz a dependência de uma inicialização aleatória desfavorável.
+
+## Representação em duas dimensões
+
+```{r clusplot, echo=FALSE}
+clusplot(
+  matriz_padronizada,
+  ajuste_kmeans$cluster,
+  color = TRUE,
+  shade = TRUE,
+  labels = 2,
+  lines = 0,
+  main = "Representação bidimensional dos clusters"
+)
+```
+
+Ele separou os 3 grupos em três circulos, se tiver muita intersecção entre os grupos, é porque ele não achou características muitos distintas. No nosso caso, está aparentemente bem separado
+
+No nosso caso, podemos ver que no grupo 1 há uma predominância de Sprite, no 2 a predominância é de Fanta e no 3 a Coca predomina. Houve uma pequena mudança na numeração
+
+O gráfico projeta as sete variáveis em duas dimensões. A porcentagem apresentada abaixo do gráfico indica quanto da variabilidade dos pontos foi preservada por essa projeção. Ela não representa a proporção da variabilidade explicada pelo agrupamento e não constitui, isoladamente, uma medida de qualidade dos clusters.
+
+84,27% da variabilidade daquelas 7 variáveis (x1, x2...) está sendo bem representada/mostrada em duas dimensões.
+
+Mas, o que vai dizer se a separação está boa ou não será a analise visual, se eles estiverem bem separados, está bom.
+
+# Tamanho e composição dos grupos
+
+```{r composicao, echo=FALSE}
+tamanho_grupos = dados_segmentados %>%
+  dplyr::count(Cluster, name = "Quantidade")
+
+kable(
+  tamanho_grupos,
+  caption = "Quantidade de avaliações por grupo"
+)
+
+composicao_marcas = dados_segmentados %>%
+  dplyr::count(
+    Cluster,
+    .data[[variavel_rotulo]],
+    name = "Quantidade"
+  ) %>%
+  group_by(Cluster) %>%
+  mutate(
+    Proporcao = Quantidade / sum(Quantidade)
+  ) %>%
+  ungroup()
+
+kable(
+  composicao_marcas,
+  digits = 3,
+  caption = "Composição das marcas em cada grupo"
+)
+```
+
+Aparentemente, ao visualizar a nova tabela com o uso do k-means, parece que ele conseguiu separar um pouco melhor os grupos.
+
+Agora, temos que:
+
+1.  No cluster 1, temos a presença de Coca e Sprite, sendo Sprite a predominante com 94,4%
+2.  No cluster 2, temos a presença da marca Coca e Fanta, sendo Fanta a predominante com 81,2%
+3.  No cluster 3, temos a presença da marca Coca e Sprite, sendo Coca a predominante com 92,9%
+
+Podemos notar que, houve uma pequena alteração entre o grupo 1 e 2, agora, fanta não faz parte do cluster1 e Sprite é a nova predominante, enquanto no cluster2, Fanta é a nova predominante
+
+**Obs:** A marca não participou da formação dos grupos (foram formados pelas respostas). Portanto, uma eventual predominância de uma marca em determinado cluster é um resultado da análise, e não uma regra imposta ao algoritmo.
+
+# Construção automática dos indicadores
+
+```{r indicadores, echo=FALSE}
+# OS COMANDOS ABAIXO SÃO ESPECÍFICOS DESTE EXEMPLO:
+itens_perfil = list(
+  sabor = c("X1", "X4", "X6"),
+  saude = c("X2", "X5"),
+  sede = c("X3", "X7")
+)
+
+for (nome_indicador in names(itens_perfil)) {
+  itens = itens_perfil[[nome_indicador]]
+
+  dados_segmentados[[nome_indicador]] = rowMeans( # Faz a média por linha dos indicadores, é como se nós quisessemos criar uma coluna de sabor, saúde e sede para cada um dos clusters
+    dados_segmentados[itens],
+    na.rm = TRUE
+  )
+}
+
+# Obs: Quando ele chegar nos valores do sabor, ele vai fazer apenas com x1, x4 e x6, sendo possível criar uma coluna que represente a percepção desse item para o respondente
+```
+
+## Perfil nas unidades originais
+
+```{r perfil_original, echo=FALSE}
+variaveis_perfil = names(itens_perfil)
+
+perfil_original = dados_segmentados %>%
+  group_by(Cluster) %>%
+  summarise(
+    across(
+      all_of(variaveis_perfil),
+      list(
+        Media = ~ mean(.x, na.rm = TRUE),
+        DP = ~ sd(.x, na.rm = TRUE)
+      ),
+      .names = "{.col}_{.fn}"
+    ),
+    n = n(),
+    .groups = "drop"
+  )
+
+kable(
+  perfil_original,
+  digits = 2,
+  caption = "Perfil dos clusters nas escalas originais"
+)
+```
+
+**Para esta tabela, podemos notar que:**
+
+1.  O grupo 1 tem uma média maior em sabor e saúde e uma média um pouco menor quando se trata te sede
+2.  O grupo 2 tem uma média menor em sabor mas uma média maior em saúde e mais ainda em sede
+3.  O grupo 3 tem uma média maior em sabor mas uma média menor em relação a saúde e sede
+
+## Perfil padronizado
+
+```{r perfil_padronizado, echo=FALSE}
+dados_perfil_padronizado = dados_segmentados %>%
+  mutate(
+    across(
+      all_of(variaveis_perfil),
+      ~ as.numeric(scale(.x)),
+      .names = "{.col}_z"
+    )
+  )
+
+perfil_padronizado = dados_perfil_padronizado %>%
+  group_by(Cluster) %>%
+  summarise(
+    across(
+      ends_with("_z"),
+      ~ mean(.x, na.rm = TRUE)
+    ),
+    n = n(),
+    .groups = "drop"
+  )
+
+kable(
+  perfil_padronizado,
+  digits = 2,
+  caption = "Perfil padronizado dos clusters"
+)
+```
+
+**Para esta tabela, podemos notar que:**
+
+1.  O grupo 1 está cima da média para sabor e saúde e praticamente na média para sede
+2.  O grupo 2 está muito abaixo da média em sabor, praticamente na média para saúde e um acima da média para sede
+3.  O grupo 3 está praticamente na média para sabor e, muito abaixo da média para saúde e sede
+
+```{r grafico_perfis, echo=FALSE}
+perfil_grafico = perfil_padronizado %>%
+  select(-n) %>%
+  pivot_longer(
+    cols = ends_with("_z"),
+    names_to = "Indicador",
+    values_to = "Media_padronizada"
+  ) %>%
+  mutate(
+    Indicador = str_remove(Indicador, "_z$")
+  )
+
+ggplot(
+  perfil_grafico,
+  aes(
+    x = Indicador,
+    y = Media_padronizada,
+    color = Cluster,
+    group = Cluster
+  )
+) +
+  geom_hline(yintercept = 0, color = "grey70") +
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  labs(
+    title = "Perfil padronizado dos clusters",
+    x = NULL,
+    y = "Média padronizada"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top")
+```
+
+O gráfico apesenta uma melhor visualização da tabela, mostrando melhor os resultados avaliados acima.
+
+# Escolha do número de grupos
+
+```{r avaliacao_k}
+k_min = 2
+k_max_desejado = 10
+
+k_max = min(
+  k_max_desejado,
+  nrow(matriz_padronizada) - 1
+)
+
+avaliacao_k = map_dfr(
+  1:k_max,
+  function(k) {
+    set.seed(semente)
+
+    ajuste = kmeans(
+      matriz_padronizada,
+      centers = k,
+      nstart = 50,
+      iter.max = 100
+    )
+
+    silhueta_media = if (k == 1) {
+      NA_real_
+    } else {
+      mean(
+        silhouette(
+          ajuste$cluster,
+          distancias
+        )[, "sil_width"]
+      )
+    }
+
+    tibble(
+      k = k,
+      WSS = ajuste$tot.withinss,
+      Silhueta_media = silhueta_media
+    )
+  }
+)
+
+kable(
+  avaliacao_k,
+  digits = 3,
+  caption = "Avaliação das soluções para diferentes números de grupos"
+)
+```
+
+## Método do cotovelo
+
+```{r cotovelo, echo=FALSE}
+ggplot(avaliacao_k, aes(x = k, y = WSS)) +
+  geom_line(color = "#B0003A", linewidth = 0.8) +
+  geom_point(color = "#B0003A", size = 2.5) +
+  scale_x_continuous(breaks = 1:k_max) +
+  labs(
+    title = "Método do cotovelo",
+    x = "Número de clusters",
+    y = "Soma dos quadrados intra-cluster (WSS)"
+  ) +
+  theme_minimal()
+```
+
+Enquanto estiver decaindo notávelmente o gráfico, vale a pena criar novos grupos, a partir do momento em que essa linha se torna mais "constante" (a descida é muito discreta, quase não se decai mais), é um sinal de que temos que parar.
+
+Ou seja, enquanto houver uma queda notável no gráfico, mantemos os grupos (decai muito de 1 para 2 e, de 2 para 3). Se não houver mais essa queda notável (3 para 4 e adiante), paramos por ai, ou seja, ficamos apenas com 3 grupos.
+
+## Método da silhueta
+
+```{r silhueta_media, echo=FALSE}
+ggplot(
+  filter(avaliacao_k, !is.na(Silhueta_media)),
+  aes(x = k, y = Silhueta_media)
+) +
+  geom_line(color = "#B0003A", linewidth = 0.8) +
+  geom_point(color = "#B0003A", size = 2.5) +
+  scale_x_continuous(breaks = k_min:k_max) +
+  labs(
+    title = "Silhueta média por número de clusters",
+    x = "Número de clusters",
+    y = "Silhueta média"
+  ) +
+  theme_minimal()
+
+melhor_k_silhueta = avaliacao_k %>%
+  filter(!is.na(Silhueta_media)) %>%
+  slice_max(Silhueta_media, n = 1, with_ties = FALSE)
+
+melhor_k_silhueta
+```
+
+## Silhueta de cada observação
+
+```{r silhueta_observacoes}
+silhueta_observacoes = silhouette(
+  ajuste_kmeans$cluster,
+  distancias
+)
+
+plot(
+  silhueta_observacoes,
+  col = 2:(numero_clusters + 1),
+  border = NA,
+  main = "Silhueta das observações"
+)
+```
+
+Se o valor estiver negátivo, é um sinal de que o refrigerante (por exemplo), não deveria estar naquele grupo, quanto mais próximo de 1 for o valor, melhor é a separação (eu estou no grupo certo).
+
+E, quanto mais próximo de 0, maior a chance de estarmos com uma separação não tão boa assim (possívelmente deveríamos estar em outro grupo ou melhor dizendo, o dado não está sendo bem definido por aquele grupo).
+
+**Obs**: Olhamos normalmente o valor do agrupamento como um todo (valor abaixo do gráfico)
+
+# K-means++
+
+```{r kmeans_mais}
+set.seed(semente)
+
+ajuste_kmeans_mais = KMeans_rcpp(
+  matriz_padronizada,
+  clusters = numero_clusters,
+  num_init = 20,
+  max_iters = 100,
+  initializer = "kmeans++"
+)
+
+clusters_kmeans_mais = ajuste_kmeans_mais$clusters
+```
+
+## Comparação das soluções
+
+```{r comparacao_solucoes}
+comparacao = tibble(
+  Observacao = rownames(matriz_padronizada),
+  Hierarquico = grupos_hierarquicos,
+  Kmeans = ajuste_kmeans$cluster,
+  Kmeans_mais = clusters_kmeans_mais
+)
+
+indice_rand = tibble(
+  Comparacao = c(
+    "Hierárquico × k-means",
+    "Hierárquico × k-means++",
+    "k-means × k-means++"
+  ),
+  ARI = c(
+    adjustedRandIndex(grupos_hierarquicos, ajuste_kmeans$cluster),
+    adjustedRandIndex(grupos_hierarquicos, clusters_kmeans_mais),
+    adjustedRandIndex(ajuste_kmeans$cluster, clusters_kmeans_mais)
+  )
+)
+
+kable(
+  indice_rand,
+  digits = 3,
+  caption = "Concordância entre as soluções pelo índice de Rand ajustado"
+)
+```
+
+# Exportação dos resultados
+
+```{r exportacao, eval=FALSE}
+write_xlsx(
+  list(
+    Dados_segmentados = dados_segmentados,
+    Perfil_original = perfil_original,
+    Perfil_padronizado = perfil_padronizado,
+    Avaliacao_k = avaliacao_k,
+    Comparacao_metodos = comparacao
+  ),
+  path = "segmentacao_refrigerantes.xlsx"
+)
+```
+
+O trecho está com `eval=FALSE` para evitar a criação automática do arquivo durante a compilação do roteiro. Para exportar, execute o bloco manualmente.

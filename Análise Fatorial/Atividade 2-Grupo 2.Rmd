@@ -1,0 +1,908 @@
+---
+title: "Atividade 2"
+subtitle: "Análise Fatorial e Segmentação"
+author: "Estatística Multivariada"
+output: pdf_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  message = FALSE,
+  warning = FALSE,
+  fig.width = 8,
+  fig.height = 5,
+  dpi = 120
+)
+
+options(
+  scipen = 9999,
+  encoding = "UTF-8"
+)
+```
+
+## Introdução
+
+### Contexto
+
+Uma rede de academias de ginástica quer entender como seus alunos percebem os serviços oferecidos e se existem grupos de alunos com percepções diferentes, para orientar ações de retenção e de comunicação. Para isso, foi realizada uma pesquisa com 260 alunos de academias de ginástica. Cada respondente indicou seu grau de concordância com 14 afirmações (X1 a X14), em uma escala de 1 (discordo totalmente) a 7 (concordo totalmente), e informou idade, gênero, frequência de uso ou compra e faixa de renda
+
+### Objetivo
+
+Identificar as dimensões (fatores) que resumem a percepção dos respondentes e, a partir delas, segmentar os respondentes em grupos com perfis semelhantes
+
+## Preparação dos dados
+
+## Pacotes e leitura da base de dados
+
+```{r pacotes, include=FALSE}
+library(tidyverse)
+library(readxl)
+library(knitr)
+library(cluster)
+library(pheatmap)
+library(ClusterR)
+library(mclust)
+library(writexl)
+library(psych)
+```
+
+Indique o nome da base de dados e as variáveis da sua base no code chunk a seguir:
+
+```{r leitura_dados, include=FALSE}
+setwd("~/Downloads")
+
+dados = read_xlsx("Grupo2_academia.xlsx", sheet = "dados")
+dados1 = select(dados,paste0("X", 1:14))
+```
+
+## Análise Fatorial
+
+## Ordenação das categorias de uma variável qualitativa
+
+Caso você tenha variáveis qualitativas ordinais em sua base de dados, faça a ordenação adequada das categorias com os comandos do code chunk a seguir. Caso contrário, apague essa seção.
+
+```{r ordenacao, echo=FALSE}
+dados$quali_ordinal1=factor(dados$Frequencia,
+                        levels=c("Até 2 vezes por semana","3 a 4 vezes por semana", "5 vezes por semana ou mais"))
+
+dados$quali_ordinal2=factor(dados$Renda,
+                        levels=c("Até 3 SM", "3 a 6 SM", "6 a 10 SM",
+"Mais de 10 SM"))
+```
+
+## Correlações policóricas
+
+Se a correlação policórica for adequada aos seus dados, utilize o code chunk abaixo. Caso contrário, apague esta seção.
+
+```{r policorica, echo=FALSE}
+policorica = polychoric(dados1)
+CorP = policorica$rho
+
+kable(CorP, digits=3, caption="Correlações policóricas")
+```
+
+A correlação policórica é utilizada para variáveis qualitativas ORDINAIS, ou seja, existe uma ordem que importa.
+
+No nosso caso, as varáveis que estão sendo utilizadas (X1 até X14) possuem uma ordem ORDINAL, em escala likert, ou seja, a ordem importa.
+
+**Para esta atividade, ela é a correta a ser utilizada.**
+
+### Breve análise
+
+Analisando a matriz de correlações (policóricas), foi possível notar que as seguintes variáveis estão associadas de forma mais intensa entre si
+
+• X2, X7 e X8
+
+• X6, X9, X12 e X4
+
+## Mapa de correlações
+
+Para construção do mapa/gráfico de correlações, adapte o code chunk a seguir:
+
+```{r mapa, echo=FALSE}
+library(corrplot)
+
+corrplot(
+  CorP,
+  method = "color",
+  type = "upper",
+  order = "hclust",
+  diag = FALSE,
+  tl.col = "black",
+  tl.cex = 0.7
+)
+```
+
+De acordo com a matriz de correlações policóricas podemos notar dois grupos definidos por nós que possuem uma forte relação entre si, sendo eles:
+
+-   X2, X8 e X7 que parecem estar relacionados a uma percepção de preço justo/agradável
+
+-   X6, X9, X12, X4 que parecem estar relacionados a uma percepção de qualidade da academia
+
+Além das percepções obtidas pelas fortes correlações na matriz, temos também as obtidas pelo mapa de correlações, temos que, a percepção sobre X4, X6, X9 e X12 se repetem no mapa de correlações, assim como as de X2, X8 e X7.
+
+Entretanto, podemos observar pelo mapa de correlações novos grupos de variáveis que parecem estar relacionados ao mesmo fator:
+
+-   X1, X13 e X14 que parecem estar relacionados a uma percepção de ambiente agradável/amigável
+
+-   X3, X5 e X10 que parecem estar relacionados a uma percepção de bons professores/personal trainers
+
+## Adequação da análise fatorial
+
+## KMO
+
+```{r kmo, echo=FALSE}
+K=KMO(CorP)
+cat("O KMO é: ",round(mean(K$MSA),3)) 
+```
+
+O KMO Gera um único valor que, demonstra de modo geral se a análise fatorial parece adequada ou não
+
+**Interpretação KMO**
+
+-   0,80 a 1,00 –\> Excelente
+
+-   0,70 a 0,80 –\> Ótimo
+
+-   0,60 a 0,70 –\> Bom
+
+-   0,50 a 0,60 –\> Regular
+
+-   0,00 a 0,50 –\> Insuficiente
+
+De acordo com o valor de 0.738, temos um indicativo de ótima adequabilidade da análise fatorial com base nessas 14 variáveis.
+
+## Teste de Esferificidade de Bartlett
+
+O teste de esfericidade de Bartlett testa as seguintes hipóteses:
+
+$H_0$: a matriz de correlação é a identidade
+
+$H_a$: a matriz de correlação não é a identidade
+
+**O que é a identidade?**
+
+-   Uma matriz de correlação que não tem uma estrutura de correlações (isso seria ser a identidade)
+
+```{r bartlett, echo=FALSE}
+# N é o número de pessoas que fizeram parte da amostra e não o número de fatores
+bart=cortest.bartlett(CorP, n=260)   
+
+cat("O valor-p do teste de esfericidade de Bartlett é: ",round(bart$p.value,3)) 
+```
+
+Como valor_p = 0 \< $\alpha = 0,05$, rejeita-se $H_0$. Portanto, com 95% de confiança, a matriz de correlação não é a identidade e, assim, a análise fatorial é adequada a esses dados.
+
+**Obs:** Neste caso (bartlett) o valor_p deve ser estritamente menor que $\alpha$ (não pode ser \<= alpha)
+
+## MSA de cada item
+
+A medida MSA considera PARA CADA VARIÁVEL tanto as correlações "normais" (Pearson ou Policórica dependendo do caso) quanto as correlações parciais (eliminando o efeito das demais).
+
+```{r msa, echo=FALSE}
+MSA_df = data.frame(   
+  Variável = names(K$MSAi),   
+  MSAi = as.numeric(K$MSAi) 
+)  
+
+kable(MSA_df, digits = 3, caption = "MSA")   
+```
+
+**Interpretação do MSA**
+
+-   0,80 a 1,00 –\> Excelente
+
+-   0,70 a 0,80 –\> Ótimo
+
+-   0,60 a 0,70 –\> Bom
+
+-   0,50 a 0,60 –\> Regular
+
+-   0,00 a 0,50 –\> Insuficiente
+
+Pela tabela, temos que todos os MSA's são de pelo menos 0,61 e, portanto, nenhuma variável deve ser eliminada da análise.
+
+## Matriz Anti-Imagem
+
+A matriz anti-imagem apresenta as correlações parciais de cada par de variáveis eliminando o efeito das demais. Como na análise fatorial é esperado que haja uma estrutura de correlação entre as variáveis para que possamos criar as combinações lineares entre elas, espera-se que as correlações parciais sejam pequenas, pois se forem altas, indicariam que não há estrutura de correlação entre as variáveis.
+
+```{r antiimagem, echo=FALSE}
+kable(K$Image, digits=3, caption="Matriz Anti-imagem")  
+```
+
+Dada a matriz, em geral temos valores baixos, ou seja, as variáveis estão correlacionadas com as demais (tem estrutura de correlação com as outras).
+
+## Escolha do número de fatores
+
+Para obtenção dos fatores utilizaremos o método de componentes principais (PCA) que forma combinações lineares das variáveis originais de modo que:
+
+-   PC1: combinação linear que explica a maior parcela da variabilidade dos dados
+
+-   PC2: combinação linear que explica a 2a maior parcela da variabilidade dos dados
+
+e, assim por diante até que o número de componentes seja o número de variáveis originais (pois assim terá explicado 100% da variabilidade dos dados).
+
+```{r fatorial_inicial, echo=FALSE}
+AF_inicial = principal(CorP, nfactors=14, rotate="none")
+
+tab_explicacao = cbind(AF_inicial$Vaccounted[1,], 100*AF_inicial$Vaccounted[2,], 100*AF_inicial$Vaccounted[3,])
+
+colnames(tab_explicacao) = c("Autovalor", "% da Variância", "% Acumulada")
+
+kable(tab_explicacao, digits=3, caption="Autovalores da matriz de correlação")
+```
+
+1.  **Critério da % da variância explicada:** escolhemos o número de fatores que consigam explicar de forma acumulada um % fixado da variabilidade total dos dados, devemos utilizar, de acordo com o enunciado, 70%.
+
+    Portanto, por este método, teríamos que utilizar 5 fatores para termos pelo menos 70% de explicação da variabilidade total. Ao utilizar 5 fatores teríamos 73,07% da variabilidade total dos dados explicada.
+
+2.  **Pelo critério de Kaiser (utilizar os fatores que expliquem mais do que a variabilidade de 1 única variável, ou seja, autovalores superiores a 1):**
+
+    Neste caso, utilizariamos 4 fatores, pois ao chegar no quinto fator, o autovalor é 0.94, ou seja, não explica mais do que a variabilidade de 1 única variável (autovalor superior a 1)
+
+```{r screeplot, echo=FALSE}
+plot(1:14, AF_inicial$Vaccounted[1,], type="b", pch=19, frame=FALSE,     xlab="Número de fatores", ylab="Autovalores") 
+```
+
+3.  **Por fim,** **Pelo screeplot (escolher o número de fatores que ainda tiveram uma queda expressiva nos autovalores do gráfico:**
+
+    Pelo scree plot, a partir de 6 fatores visualizamos uma queda no autovalor e, portanto, devemos utilizar 5 fatores, pois isto significa que os fatores 1 ao 5 conseguem explicar uma grande parcela da variabilidade
+
+### Decisão final
+
+Após utilizar os 3 critérios, vemos que, 2 dos 3 critérios indicaram 5 fatores como a quantidade ideal, portanto vamos utilizar os 5 fatores.
+
+## Comunalidades, cargas e rotação Varimax
+
+Realizamos a rotação varimax para que os x fatores sejam não correlacionados e que aquelas variáveis que tiverem cargas fatoriais altas em um fator não tenham cargas altas em outro.
+
+```{r varimax, echo=FALSE}
+AFmax = principal(CorP, nfactors=5, rotate="varimax")
+
+tab_comunalidade2 = cbind(AFmax$communality, AFmax$loadings[,1], AFmax$loadings[,2], AFmax$loadings[,3], AFmax$loadings[,4], AFmax$loadings[,5])
+
+colnames(tab_comunalidade2) = c("Comunalidades", "F1", "F2", "F3", "F4", "F5")
+
+kable(tab_comunalidade2, digits=3, caption="Comunalidades e cargas fatoriais com rotação VARIMAX")
+```
+
+**Comunalidade**
+
+-   Indica quanto de variabilidade de uma variável os fatores escolhidos explicam
+
+Neste caso, utilizando um exemplo de 50% para o critério da comunalidade, temos que, o número de fatores escolhidos parece adequada, pois os 5 fatores sempre explicam mais de 50% da variabilidade de cada variável.
+
+**Após a rotação VARIMAX, as cargas fatoriais maiores em cada fator são relacionadas ás variáveis:**
+
+**F1:**
+
+1.  X4 (-)
+2.  X6 (+)
+3.  X9 (+)
+4.  X12 (+)
+
+Ao relacionar as variáveis com maior carga fatorial no fator 1, temos que ela parece estar associada a **qualidade da academia**
+
+**F2:**
+
+1.  X3 (+)
+2.  X5 (+)
+3.  X10 (+)
+
+Ao relacionar as variáveis com maior carga fatorial no fator 2, temos que ela parece estar associada a **bons professores/personal trainers**
+
+**F3:**
+
+1.  X1 (+)
+2.  X13 (+)
+3.  X14 (+)
+
+Ao relacionar as variáveis com maior carga fatorial no fator 3, temos que ela parece estar associada a **ambiente agradável/amigável**
+
+**F4:**
+
+1.  X2 (+)
+2.  X7 (+)
+3.  X8 (+)
+
+Ao relacionar as variáveis com maior carga fatorial no fator 4, temos que ela parece estar associada a **preço justo/agradável**
+
+**F5:**
+
+1.  X11 (+)
+
+Ao relacionar as variáveis com maior carga fatorial no fator 5, temos que ela parece estar associada a **rotina de treino**
+
+## Retirada de variáveis
+
+Caso detecte a necessidade da retirada de uma ou mais variáveis, utilize o code chunk a seguir e adapte onde for necessário. Caso contrário, apague esta seção.
+
+Podemos notar que, X11 só é explicada pelo fator 5, e não pelo demais, ou seja, a variável não pertence a nenhum grupo (aparentemente), então vamos removê-la.
+
+**Obs**: como o fator 5 só está fortemente relacionada com a variável X11, podemos remover a variável e utilizar apenas 4 fatores, pois o quinto fator está explicando muito pouco da variabilidade das demais variáveis
+
+```{r retirada, echo=FALSE}
+# Indique os números das colunas a serem retiradas da análise fatorial:
+dados2 = dados1[,-c(11)]
+
+# Recalcule a matriz de correlações policóricas (se ela for a adequada):
+policorica2 = polychoric(dados2)
+CorP2 = policorica2$rho
+
+# Recalcule a matriz de correlações de Pearson (se ela for a adequada):
+pearson2 = cor(dados2)
+
+AFmax2 = principal(CorP2, nfactors=4, rotate="varimax")
+
+tab_comunalidade3 = cbind(AFmax2$communality, AFmax2$loadings[,1], AFmax2$loadings[,2], AFmax2$loadings[,3], AFmax2$loadings[,4])
+
+colnames(tab_comunalidade3) = c("Comunalidades", "F1", "F2", "F3", "F4")
+
+kable(tab_comunalidade3, digits=3, caption="Comunalidades e cargas fatoriais com rotação VARIMAX com a retirada de variáveis")
+```
+
+### Após a retirada da coluna 11 (X11) vamos refazer a análise dos fatores correlacionados.
+
+**As cargas fatoriais maiores em cada fator são relacionadas ás variáveis:**
+
+**F1:**
+
+1.  X4 (-)
+2.  X6 (+)
+3.  X9 (+)
+4.  X12 (+)
+
+Ao relacionar as variáveis com maior carga fatorial no fator 1, temos que ela parece estar associada a **qualidade da academia**
+
+**F2:**
+
+1.  X3 (+)
+2.  X5 (+)
+3.  X10 (+)
+
+Ao relacionar as variáveis com maior carga fatorial no fator 2, temos que ela parece estar associada a **bons professores/personal trainers**
+
+**F3:**
+
+1.  X2 (+)
+2.  X7 (+)
+3.  X8 (+)
+
+Ao relacionar as variáveis com maior carga fatorial no fator 3, temos que ela parece estar associada a **preço justo/agradável**
+
+**F4:**
+
+1.  X1 (+)
+2.  X13 (+)
+3.  X14 (+)
+
+Ao relacionar as variáveis com maior carga fatorial no fator 4, temos que ela parece estar associada a **ambiente agradável/amigável**
+
+**Obs**: A única mudança que ocorreu foi que, o grupo de variáveis que estavam juntas no fator 3 foram para o 4 e, as que estavam juntas no fator 4 passaram para o fator 3
+
+# Escores fatoriais
+
+De nada adianta uma análise fatorial se depois não soubermos quais são os valores estimados desses fatores para cada um dos indivíduos da amostra. Então, precisamos obter os [escores fatoriais]{.underline} para cada um dos indivíduos.
+
+A partir desses escores fatoriais, podemos realizar análises posteriores como regressão linear múltipla, análise de agrupamentos, análise descritiva (gráficos e tabelas de medidas-resumo) etc. Depende do objetivo da pesquisa.
+
+Aqui será necessário que vocês indique em:
+
+-   `nome_dataframe_AF`: será o nome do último dataframe utilizado para a análise fatorial (dados1 ou dados2 dependendo se foi necessária a retirada de variáveis)
+
+-   `nome_AFmax`: será o AFmax ou AFmax2... dependerá se foi necessário refazer a análise fatorial com rotação varimax devido a retirada de variáveis
+
+```{r escores, echo=FALSE}
+scores = scale(dados2) %*% AFmax2$weights
+
+# adiciona os escores no dataframe “original”
+dados_escores = bind_cols(dados, scores)
+head(dados_escores) # tive que adicionar para ver a tabelinha :)
+```
+
+Obs: Ao dar Knit, a tabela ultrapassa seu limite, ou seja, para visualizar os valores dos RC's é necessário rodar o codechunk por aqui.
+
+Sempre lembrar que temos que analisar com base no score-z, ou seja, desvio-padrão é igual a 1 e a média é igual a 0
+
+### Análise dos respondentes
+
+Lembrando que, F1 está relacionado a qualidade da academia, F2 está relacionado a bons professores/personais trainers, F3 está relacionado a preço justo/agradável e F4 está relacionado a ambiente agradável/amigável.
+
+#### Interpretação leiga
+
+1.  O indivíduo 1 tem *RC1 = 0.36*, *RC2 = -1.60, RC3 = 0.01 e RC4 = -0.85*:
+
+    É um indivíduo com uma boa percepção de qualidade da academia, uma percepção muito ruim sobre ter bons professores/personais na academia, uma certa indiferença sobre o preço da academia e, que não acha o ambiente um ambiente agradável/amigável
+
+2.  O indivíduo 2 tem *RC1 = 0.18*, *RC2 = 0.17, RC3 = 0.35 e RC4 = -0.59:*
+
+    É um indivíduo com pouca percepção de qualidade da academia e de ter bons professores/personais nela (quase indiferente), acha o preço um pouco justo/agradável e não acha que a academia seja um ambiente agradável/amigável
+
+3.  O indivíduo 3 tem *RC1 = -1.24*, *RC2 = -1.09, RC3 = 1.64 e RC4 = -0.06*
+
+    É um indivíduo que tem uma percepção ruim sobre a qualidade da academia e sobre ter bons professores/personais, acha que o preço da academia é justo/agradável e acha a academia um ambiente um pouco desagradável (quase indiferente sobre o ambiente)
+
+#### Interpretação mais "estatística"
+
+1.  O indivíduo 1 tem *RC1 = 0.36*, *RC2 = -1.60, RC3 = 0.01 e RC4 = -0.85*:
+
+    É um indivíduo com uma percepção de qualidade da academia um pouco acima da média, uma percepção sobre ter bons professores/personais abaixo da média, está na média sobre o preço da academia e, tem uma percepção sobre o ambiente ser agradável/amigável um pouco abaixo da média
+
+2.  O indivíduo 2 tem *RC1 = 0.18*, *RC2 = 0.17, RC3 = 0.35 e RC4 = -0.59:*
+
+    É um indivíduo com a percepção sobre qualidade da academia, sobre ter bons professores/personais e sobre o preço ser justo/agradável um pouco acima da média, e sua percepção sobre ser um ambiente agradável/amigável está um pouco abaixo da média
+
+3.  O indivíduo 3 tem *RC1 = -1.24*, *RC2 = -1.09, RC3 = 1.64 e RC4 = -0.06*
+
+    É um indivíduo que tem uma percepção sobre a qualidade da academia e sobre ter bons professores/personais abaixo da média, acima da média para a percepção sobre o preço da academia ser justo/agradável e praticamente na média em relação ao ambiente ser agradável/amigável
+
+## Cluster
+
+## Segmentação a partir dos escores fatoriais
+
+Os escores já estão padronizados (média 0 e desvio-padrão 1), portanto não é necessária nova padronização.
+
+## Agrupamento hierárquico (Ward)
+
+```{r variaveis, echo=FALSE}
+semente = 123
+
+dados_cluster = select(dados_escores,paste0("RC", 1:4))
+```
+
+```{r ward, echo=FALSE}
+distancias = dist(
+  dados_cluster,
+  method = "euclidean"
+)
+
+ajuste_hierarquico = hclust(
+  distancias,
+  method = "ward.D2" # Faz a união pelo método de ward (calcula o centróide do grupo e coloca os próximos no grupo mantendo a menor variabilidade)
+)
+
+plot(
+  ajuste_hierarquico,
+  main = "Dendrograma pelo método de Ward",
+  xlab = "",
+  ylab = "Distância",
+  cex = 0.55,
+  hang = -1
+)
+```
+
+Quando há um salto muito grande de agrupamento quer dizer que ele está tentando unir dois grupos muito distintos, forçando uma união, então não podemos deixar isso acontecer.
+
+## Identificação dos grupos hierárquicos
+
+A inspeção do dendrograma sugere uma solução preliminar com três grupos. Somente agora, depois de observar as distâncias entre as uniões, definimos o número de clusters que será utilizado para cortar a árvore.
+
+```{r corte_hierarquico, echo=FALSE}
+numero_clusters = 3 # INDICAR A QTDE DE GRUPOS VISUALIZADA NO DENDROGRAMA ANTERIOR
+
+plot(
+  ajuste_hierarquico,
+  main = "Dendrograma pelo método de Ward",
+  xlab = "",
+  ylab = "Distância",
+  cex = 0.55,
+  hang = -1
+)
+
+rect.hclust(
+  ajuste_hierarquico,
+  k = numero_clusters,
+  border = "#B0003A"
+)
+
+```
+
+Ao fazer o corte é possível observar melhor os 3 grupos distintos, no quesito visual, parece que o corte foi devidamente realizado. Agora, temos que analisar se, a escolha dos 3 grupos ainda é justificada pelos demais métodos.
+
+## Cotovelo e silhueta
+
+```{r avaliacao_k, echo=FALSE}
+k_min = 2
+k_max_desejado = 6
+
+k_max = min(
+  k_max_desejado,
+  nrow(dados_cluster) - 1
+)
+
+avaliacao_k = map_dfr(
+  1:k_max,
+  function(k) {
+    set.seed(semente)
+
+    ajuste = kmeans(
+      dados_cluster,
+      centers = k,
+      nstart = 50,
+      iter.max = 100
+    )
+
+    silhueta_media = if (k == 1) {
+      NA_real_
+    } else {
+      mean(
+        silhouette(
+          ajuste$cluster,
+          distancias
+        )[, "sil_width"]
+      )
+    }
+
+    tibble(
+      k = k,
+      WSS = ajuste$tot.withinss,
+      Silhueta_media = silhueta_media
+    )
+  }
+)
+
+kable(
+  avaliacao_k,
+  digits = 3,
+  caption = "Avaliação das soluções para diferentes números de grupos"
+)
+```
+
+### Cotovelo
+
+Enquanto estiver decaindo notávelmente o gráfico, vale a pena criar novos grupos, a partir do momento em que essa linha se torna mais "constante" (a descida é muito discreta, quase não se decai mais), é um sinal de que temos que parar.
+
+```{r cotovelo, echo=FALSE}
+ggplot(avaliacao_k, aes(x = k, y = WSS)) +
+  geom_line(color = "#B0003A", linewidth = 0.8) +
+  geom_point(color = "#B0003A", size = 2.5) +
+  scale_x_continuous(breaks = 1:k_max) +
+  labs(
+    title = "Método do cotovelo",
+    x = "Número de clusters",
+    y = "Soma dos quadrados intra-cluster (WSS)"
+  ) +
+  theme_minimal()
+
+```
+
+Ao análisar o gráfico, podemos notar uma queda até 3 grupos, ao aumentar o número de grupos, o gráfico parece ficar com uma queda mais discreta, se torna mais constante. Ou seja, devemos parar em 3 grupos.
+
+### Silhueta
+
+Se o valor estiver negátivo, é um sinal de que o que estamos analisando provavelmente não deveria estar naquele grupo, quanto mais próximo de 1 for o valor, melhor é a separação (está no grupo certo).
+
+E, quanto mais próximo de 0, maior a chance de estarmos com uma separação não tão boa assim (possívelmente deveria estar em outro grupo).
+
+```{r silhueta_media, echo=FALSE}
+ggplot(
+  filter(avaliacao_k, !is.na(Silhueta_media)),
+  aes(x = k, y = Silhueta_media)
+) +
+  geom_line(color = "#B0003A", linewidth = 0.8) +
+  geom_point(color = "#B0003A", size = 2.5) +
+  scale_x_continuous(breaks = k_min:k_max) +
+  labs(
+    title = "Silhueta média por número de clusters",
+    x = "Número de clusters",
+    y = "Silhueta média"
+  ) +
+  theme_minimal()
+
+melhor_k_silhueta = avaliacao_k %>%
+  filter(!is.na(Silhueta_media)) %>%
+  slice_max(Silhueta_media, n = 1, with_ties = FALSE)
+
+melhor_k_silhueta
+```
+
+Ao observar a silhueta, podemos notar que o ápice acontece quando o número de grupos é igual a 3. Ou seja, quando temos 3 grupos, o valor da silhueta fica mais próximo de 1 (maior chance de estarem separados em grupos corretos).
+
+O valor da silhueta média ao considerar 3 grupos é de 0.265, de certo modo não estamos tão distantes de 0, porém, esse é o melhor valor da silhueta média obtida quando comparamos com as demais quantidades de grupos consideradas (um grupo ou mais, indo até 6 no máximo)
+
+### Interpretação final e justificativa do número de grupos
+
+Após fazer o dendrograma, utilizar o método do cotovelo e analisar a silhueta média, chegamos em um resultado.
+
+O dendograma nos mostrou que visualmente, 3 grupos era a separação ideal a se fazer, ao realizar o método do cotovelo, podemos notar uma grande queda até o número 3 de grupos, ficando cada vez mais constante conforme aumentamos a quantidade e, para a silhueta média, temos que o melhor valor (mais próximo de 1) ocorre quando o número de grupos também é igual a 3.
+
+Dado que os três geraram o mesmo resultado sobre o número de grupos, devemos escolher 3 como o número de grupos ideal.
+
+## K-means e k-means++
+
+O K-means serve para dividir nossos dados em K grupos (clusters), enquanto o K-means++ é uma forma mais inteligente de escolher os centróides iniciais do K-means, para tentar melhorar a qualidade e a estabilidade do agrupamento.
+
+```{r kmeans, echo=FALSE}
+qtde_clusters = 3 # indique o número de clusters
+
+set.seed(semente)
+
+ajuste_kmeans = kmeans(
+  dados_cluster,
+  centers = qtde_clusters,
+  nstart = 50,
+  iter.max = 100
+)
+
+dados_segmentados = dados_escores %>%
+  mutate(
+    Cluster = factor(ajuste_kmeans$cluster)
+  )
+```
+
+```{r kmeans_mais, echo=FALSE}
+set.seed(semente)
+
+ajuste_kmeans_mais = KMeans_rcpp(
+  dados_cluster,
+  clusters = qtde_clusters,
+  num_init = 20,
+  max_iters = 100,
+  initializer = "kmeans++"
+)
+
+dados_segmentados2 = dados_segmentados %>%
+  mutate(
+    Cluster2 = factor(ajuste_kmeans_mais$cluster)
+  )
+
+```
+
+**ATENÇÃO:** Foi criado um dataframe chamado "dados_segmentados2" que contém todos os dados originais + os escores fatoriais de todos os fatores selecionados por você na análise fatorial e duas colunas com a numeração do cluster da análise de segmentação (coluna "Cluster" contém a numeração obtida pelo método k-means e, a coluna "Cluster2" contém a numeração obtida pelo método k-means++).
+
+## Representação em duas dimensões
+
+```{r clusplot, echo=FALSE}
+clusplot(
+  dados_cluster,
+  ajuste_kmeans_mais$cluster,
+  color = TRUE,
+  shade = TRUE,
+  labels = 5,
+  lines = 0,
+  main = "Representação bidimensional dos clusters"
+)
+```
+
+Ele separou os 3 grupos em três "circulos", se tiver muita intersecção entre os grupos, é porque ele não achou características muitos distintas, que é o que aparenta ter ocorrido no nosso caso.
+
+No nosso caso, podemos ver que no grupo azul há uma predominância de triângulos, enquanto nos outros dois se torna difícil saber a predominância, pois há intersecção, os circulos estão bem sobrepostos.
+
+**Um possível chute (não levar como verdade, pois está sobreposto):**
+
+-   Um chute, ao se considerar as áreas livres ou, a área roxa que está sob a área azul, poderíamos dizer que, na área vermelha temos mais bolinhas e, na roxa, temos mais cruzes
+
+O gráfico projeta as 13 (eram 14, uma foi retirada) variáveis em duas dimensões. A porcentagem apresentada abaixo do gráfico indica quanto da variabilidade dos pontos foi preservada por essa projeção. Ela não representa a proporção da variabilidade explicada pelo agrupamento e não constitui, isoladamente, uma medida de qualidade dos clusters.
+
+**Breve interpretação**
+
+Cerca de 50.09% da variabilidade daquelas 13 variáveis (x1, x2...) está sendo bem representada/mostrada em duas dimensões.
+
+Mas, o que vai dizer se a separação está boa ou não será a analise visual e, entretanto, não parece que a separação tão boa.
+
+## Silhueta das observações por grupo e silhueta média
+
+```{r silhueta_observacoes, echo=FALSE}
+silhueta_observacoes = silhouette(
+  ajuste_kmeans_mais$cluster,
+  distancias
+)
+
+plot(
+  silhueta_observacoes,
+  col = 2:(qtde_clusters + 1),
+  border = NA,
+  main = "Silhueta das observações"
+)
+```
+
+### Interpretando a silhueta para cada observação
+
+1.  Para o cluster 1 (primeiro grupo), temos uma silhueta de 0.24
+2.  Para o cluster 2 (segundo grupo), temos uma silhueta de 0.29
+3.  Para o cluster 3 (terceiro grupo), temos uma silhueta de 0.26
+
+Em geral, o valor da silhueta para cada observação não está muito distante de zero, isso indica que pode ter uma ou mais dados que não estão no melhor grupo (talvez não estejam bem definidos naquele grupo), entretanto, temos que avaliar o valor da silhueta média (ao todo).
+
+### Interpretando a silhueta média
+
+Ao observar a silhueta média das observações, temos um valor de 0.27, que não está tão distante de 0, entretanto, nossa separação pode não estar tão boa assim.
+
+Mas é importante lembrar que, consideramos a formação de n grupos de diferentes maneiras (dendograma, cotovelo e silhueta) e, a formação de 3 grupos foi considerada a melhor nos três casos. Ou seja, mesmo que a silhueta não esteja tão alta (a separação não é tão boa assim), é, **possívelmente**, a melhor separação de grupos que conseguimos alcançar
+
+## Perfil dos grupos em relação aos escores fatoriais
+
+## Tabela de medidas-resumo dos escores fatoriais por grupo
+
+```{r perfil, echo=FALSE}
+variaveis_perfil = names(dados_cluster)
+
+perfil = dados_segmentados2 %>%
+  group_by(Cluster2) %>%
+  summarise(
+    across(
+      all_of(variaveis_perfil),
+      list(
+        Media = ~ mean(.x, na.rm = TRUE),
+        DP = ~ sd(.x, na.rm = TRUE)
+      ),
+      .names = "{.col}_{.fn}"
+    ),
+    n = n(),
+    .groups = "drop"
+  )
+
+kable(
+  perfil,
+  digits = 2,
+  caption = "Perfil dos clusters com base nos escores fatoriais"
+)
+```
+
+**Lembrando que:**
+
+1.  RC1 –\> Qualidade da academia
+
+2.  RC2 –\> Bons professores/personais
+
+3.  RC3 –\> Preço justo/agradável
+
+4.  RC4 –\> Ambiente agradável/amigável
+
+**Para esta tabela, podemos notar que:**
+
+1.  O grupo 1 tem uma média maior em relação a qualidade da academia, está na média em relação a ter bons professores/personais, tem uma média um pouco baixa em relação ao preço ser justo/agradável e uma média pequena em relação ao ambiente ser agradável/amigável
+
+2.  O grupo 2 tem uma média baixa em relação a qualidade da academia e ao ambiente ser agradável/amigável, uma média um pouco baixa em relação a ter bons professores/personais e, uma média pequena em relação ao preço ser justo/agradável
+
+3.  O grupo 3 tem uma média maior em relação ao ambiente ser justo/agradável, uma média menor em relação a ter bons professores/personais e o preço ser justo/agradável e, uma média baixa em relação a qualidade da academia
+
+## Gráfico da média dos escores fatoriais por grupo
+
+```{r grafico_perfis, echo=FALSE}
+perfil_grafico = perfil %>%
+  select(-n) %>%
+  pivot_longer(
+    cols = ends_with("_Media"),
+    names_to = "Indicador",
+    values_to = "Media"
+  ) %>%
+  mutate(
+    Indicador = str_remove(Indicador, "_Media$")
+  )
+
+ggplot(
+  perfil_grafico,
+  aes(
+    x = Indicador,
+    y = Media,
+    color = Cluster2,
+    group = Cluster2
+  )
+) +
+  geom_hline(yintercept = 0, color = "grey70") +
+  geom_line(linewidth = 1) +
+  geom_point(size = 3) +
+  labs(
+    title = "Perfil dos clusters",
+    x = NULL,
+    y = "Média do escore fatorial"
+  ) +
+  theme_minimal() +
+  theme(legend.position = "top")
+```
+
+O gráfico apesenta uma melhor visualização da tabela, mostrando melhor os resultados avaliados acima.
+
+**O gráfico nos comprova que:**
+
+1.  **Para RC1:**
+
+    O grupo 2 e 3 estão com uma média baixa em relação a qualidade da academia, enquanto o grupo 1 está com uma média alta.
+
+2.  **Para RC2:**
+
+    Os três grupos estão praticamente na média em relação a ter bons professores. Estando o grupo 1 exatamente na média, o grupo 2 um pouquinho abaixo da média e o grupo 3 um pouquinho acima da média
+
+3.  **Para RC3:**
+
+    O grupo 1 está um pouco abaixo da média em relação ao preço ser justo/agradável, enquanto o grupo 2 está um pouco acima da média e, o grupo 3 está um praticamente na média, estando um pouquinho acima apenas.
+
+4.  **Para RC4:**
+
+    O grupo 1 está um pouco acima da média em relação ao ambiente ser agradável/amigável, enquanto o grupo 2 está bem abaixo da média e o grupo 3 está bem acima da média
+
+**Breve caracterização dos grupos**
+
+Aparantemente, o grupo 1 é composto por pessoas que tem uma percepção maior de qualidade da academia, são "indiferentes" em relação a ter bons professores/personais, não acham o preço muito justo/agradável e acham o ambiente um pouco agradável/amigável
+
+O grupo 2, é composto por pessoas que não tem uma boa percepção sobre a qualidade da academia, são "indiferentes" em relação a ter bons professores/personais, acham o preço um pouco justo/agradável e, não acham que o ambiente da academia seja agradável/amigável
+
+Enquanto, o grupo 3, aparentemente é composto por pessoas que não tem uma boa percepção sobre a qualidade da academia, são "indiferentes" em relação a ter bons professores/personais e sobre o preço ser justo/agradável e, acham que a academia é um ambiente agradável/amigável
+
+## Perfil demográfico dos grupos
+
+Será necessários adaptar os comandos do code chunk a seguir cada variável quantitativa e qualitativa do perfil demográfico:
+
+```{r perfil_demo, echo=FALSE}
+# Para cada variável quantitativa, adapte os comandos a seguir:
+tab_quanti=dados_segmentados2 %>% group_by(Grupo=Cluster2) %>%
+  summarise("Média" = mean(Idade), "DP" = sd(Idade))
+
+
+kable(tab_quanti, digits = 1, caption = "Perfil da variável quanti por grupo")
+
+# Para cada variável qualitativa, adapte os comandos a seguir:
+# Genero
+tab_quali=prop.table(table( dados_segmentados2$Genero,dados_segmentados2$Cluster2), 2)*100
+colnames(tab_quali)=paste0("Grupo",1:qtde_clusters)
+
+kable(tab_quali, digits=1, caption = "Perfil da variável quali por grupo")
+
+# Frequencia
+tab_quali2=prop.table(table( dados_segmentados2$Frequencia,dados_segmentados2$Cluster2), 2)*100
+colnames(tab_quali2)=paste0("Grupo",1:qtde_clusters)
+
+kable(tab_quali2, digits=1, caption = "Perfil da variável quali por grupo")
+
+# Renda
+tab_quali3=prop.table(table( dados_segmentados2$Renda,dados_segmentados2$Cluster2), 2)*100
+colnames(tab_quali3)=paste0("Grupo",1:qtde_clusters)
+
+kable(tab_quali3, digits=1, caption = "Perfil da variável quali por grupo")
+
+```
+
+## Descrevendo os grupos
+
+### **Grupo 1**
+
+**Descrição das características que compõem o grupo**
+
+1.  O primeiro grupo é composto por pessoas mais jovens (média de idade está em 30.9)
+
+<!-- -->
+
+2.  Majoritariamente composto por mulheres, cerca de 60,2% do grupo é composto por mulheres, contra 39,8% de homens
+3.  Majoritariamente composto por pessoas que frequentam a academia de 3 a 4 vezes por semana, cerca de 44.6%. Contra 38.6% que frequentam 5 vezes por semana ou mais e 16.9% que frequentam até 2 vezes por semana
+4.  Majoritariamente composto por pessoas que possuem renda de 3 até 6 salários mínimos, cerca de 34.9%. Contra 27.7% que possuem renda de 6 a 10 salários mínimos, 25.3 que possuem renda de até 3 salários mínimos e, 12% que possui renda de mais de 10 salários mínimos
+
+**Descrição do grupo**
+
+Tendo isso em mente e, tendo a breve caracterização, temos que mulheres mais jovens, que possuem uma frequência intermediária e que tem uma renda de 3 até 6 salários mínimos tem uma boa percepção de qualidade sobre a academia, não tem uma opinião sobre ter ou não bons professores/personais, podemos dizer que elas são "indiferentes" sobre isso, não acham que o preço da academia seja muito justo/agradável e tem uma baixa percepção sobre o ambiente ser agradável/amigável.
+
+### **Grupo 2**
+
+**Descrição das características que compõem o grupo**
+
+1.  O segundo grupo é composto por pessoas mais velhas (média de idade está em 43.3)
+2.  Majoritariamente composto por homens, cerca de 54,6% do grupo é composto por homens, contra 45,4% de mulheres.
+3.  Majoritariamente composto por pessoas que frequentam a academia de 3 a 4 vezes por semana, cerca de 48.5%. Contra 25.8% que frequentam 5 vezes por semana ou mais e 25.8% que frequentam até 2 vezes por semana
+4.  Majoritariamente composto por pessoas que possuem renda de 3 até 6 salários mínimos, cerca de 36.1%. Contra 30.9% que possuem renda de 6 a 10 salários mínimos, 11.3 que possuem renda de até 3 salários mínimos e, 21.6% que possui renda de mais de 10 salários mínimos
+
+**Observações que fiz**
+
+-   Este é o grupo com o maior equilibrio entre ambos os gêneros, porém, é um grupo majoritariamente composto por homens. Também é o grupo que possui o maior equilibrio entre dois tipos salariais (3 a 6 SM e 6 a 10, com praticamente 5% de diferença), entretanto é um grupo majoritariamente composto por pessoas que possuem uma renda de 3 a 6 salários mínimos.
+
+-   Foi citado a questão salarial pois, esse é o grupo que possui o maior poder aquisitivo dentre os 3, pois, tem o maior percentual de pessoas que recebem mais de 10 salários mínimos e o menor percentual de pessoas que recebem até 3 salários mínimos
+
+**Descrição do grupo**
+
+Temos que, homens mais velhos que possuem uma frequência intermediária e que tem uma renda de 3 até 6 salários mínimos não possuem uma boa percepção sobre qualidade na academia, também são "indiferentes" sobre ter ou não bons professores/personais, acham o preço um pouco justo/agradável e, não consideram que o ambiente da academia seja agradável/amigável.
+
+### **Grupo 3**
+
+**Descrição das características que compõem o grupo**
+
+1.  O terceiro grupo é composto por pessoas de idade intermediária (média de idade está em 38.9)
+
+2.  Majoritariamente composto por homens, cerca de 58,8% do grupo é composto por homens, contra 41,2% de mulheres.
+
+3.  Majoritariamente composto por pessoas que frequentam a academia até 2 vezes por semana, cerca de 56.2%. Contra 36.2% que frequentam de 3 a 4 vezes por semana e 7.5% que frequentam 5 vezes por semana ou mais
+
+4.  Majoritariamente composto por pessoas que possuem renda de até 3 salários mínimos, cerca de 40%. Contra 30% que possuem renda de 3 a 6 salários mínimos, 21.2% que possuem renda de 6 a 10 salários mínimos e, 8.8% que possui renda de mais de 10 salários mínimos
+
+**Descrição do grupo**
+
+Temos que, homens de idade intermediária que possuem uma frequência baixa e que tem uma renda de até 3 salários mínimos não possuem uma boa percepção sobre qualidade na academia, não possuem uma percepção sobre ter ou não bons professores/personais e sobre o preço ser justo/agradável (podemos dizer que são "indiferentes" quanto a isso) e, tem uma baixa percepção sobre o ambiente da academia ser agradável/amigável.
