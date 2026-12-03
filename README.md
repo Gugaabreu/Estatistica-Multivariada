@@ -1,8 +1,8 @@
-# Estatística Multivariada
+# Estatística Multivariada com R
 
-Este repositório reúne códigos, exercícios e relatórios desenvolvidos durante os estudos de **Estatística Multivariada com R**.
+Este repositório reúne códigos, exercícios e relatórios desenvolvidos durante os estudos de **Estatística Multivariada**, utilizando a linguagem R.
 
-Os materiais apresentam aplicações práticas de técnicas estatísticas para análise de relações entre variáveis, redução de dimensionalidade, classificação e identificação de padrões em diferentes conjuntos de dados.
+O material apresenta aplicações de regressão, análise fatorial, análise de agrupamentos e escalonamento multidimensional. Os códigos registram o processo das análises, enquanto os relatórios em PDF apresentam os resultados, gráficos e interpretações de cada atividade.
 
 ## Conteúdos Abordados
 
@@ -12,10 +12,23 @@ Os materiais apresentam aplicações práticas de técnicas estatísticas para a
 - Análise Fatorial
 - Análise de Cluster
 - Escalonamento Multidimensional
-- Interpretação de resultados estatísticos
+- Interpretação de modelos e resultados estatísticos
 - Visualização e comunicação de resultados
 
-## Estrutura do Repositório
+## Projetos e Relatórios
+
+| Tema | Conteúdo | Código | Relatórios em PDF |
+| --- | --- | --- | --- |
+| Regressão Linear Simples | Revisão e aplicação de modelos de regressão com uma variável explicativa. | [Acessar códigos](Regressão%20Linear%20Simples/) | [Acessar PDFs](PDF%27s%20Regressão%20Linear%20Simples/) |
+| Regressão Linear Múltipla | Modelos com mais de uma variável explicativa, incluindo aplicações com investimentos e imóveis. | [Acessar códigos](Regressão%20Linear%20Múltipla/) | [Acessar PDFs](PDF%27s%20Regressão%20Linear%20Múltipla/) |
+| Regressão Logística | Modelos para análise de resultados categóricos e probabilidades de ocorrência. | [Acessar códigos](Regressão%20Logística/) | [Acessar PDFs](PDF%27s%20Regressão%20Logística/) |
+| Análise Fatorial | Identificação de fatores comuns entre variáveis e interpretação das dimensões encontradas. | [Acessar códigos](Análise%20Fatorial/) | [Acessar PDFs](PDF%27s%20Análise%20Fatorial/) |
+| Cluster | Formação e interpretação de grupos com características semelhantes. | [Acessar códigos](Cluster/) | [Acessar PDFs](PDF%27s%20Cluster/) |
+| Escalonamento Multidimensional | Representação das relações de proximidade e distância entre observações. | [Acessar código](Escalonamento/) | [Acessar PDF](PDF%20Escalonamento/) |
+
+## Organização do Repositório
+
+Os códigos em `.R` e `.Rmd` estão separados dos relatórios finais em PDF. Essa organização permite consultar o desenvolvimento da análise e, em seguida, visualizar os resultados apresentados no relatório correspondente.
 
 ```text
 .
@@ -33,96 +46,41 @@ Os materiais apresentam aplicações práticas de técnicas estatísticas para a
 └── Regressão Logística/
 ```
 
-## Descrição das Pastas
+## Bases de Dados
 
-### Regressão Linear Simples
+As bases de dados utilizadas nas atividades originais **não estão disponíveis neste repositório**. Por esse motivo, nem todos os códigos podem ser executados atualmente apenas com os arquivos presentes aqui.
 
-Contém revisões e atividades de regressão linear simples, com análise da relação entre uma variável explicativa e uma variável resposta.
+O repositório mantém os scripts e os relatórios produzidos durante os estudos. Os PDFs permitem consultar os resultados das análises mesmo quando a base original não está mais disponível.
 
-Os arquivos abordam construção de modelos, interpretação de coeficientes, avaliação da relação entre variáveis e análise dos resultados.
-
-### Regressão Linear Múltipla
-
-Reúne exercícios e aplicações de modelos com mais de uma variável explicativa.
-
-Os principais temas são:
-
-- Construção e interpretação de modelos múltiplos
-- Análise de investimentos
-- Estudo de preços de imóveis
-- Avaliação da influência conjunta de variáveis
-- Uso de comandos complementares em R
-
-### Regressão Logística
-
-Contém aplicações de regressão logística para analisar situações em que a variável resposta representa categorias ou resultados binários.
-
-Os materiais trabalham a construção do modelo, a interpretação das variáveis e a análise da probabilidade de ocorrência dos eventos estudados.
-
-### Análise Fatorial
-
-Reúne atividades voltadas à análise fatorial, técnica utilizada para identificar dimensões ou fatores comuns entre diversas variáveis observadas.
-
-Os exercícios incluem aplicações relacionadas à análise de estresse e outros conjuntos de dados, com interpretação dos fatores encontrados.
-
-### Cluster
-
-Contém aplicações de análise de agrupamentos, utilizada para reunir observações com características semelhantes.
-
-Os materiais apresentam exemplos envolvendo municípios e marcas de refrigerantes, explorando a formação e a interpretação dos grupos.
-
-### Escalonamento
-
-Inclui material sobre escalonamento multidimensional, técnica utilizada para representar visualmente a proximidade ou a distância entre objetos e observações.
-
-## Relatórios em PDF
-
-As pastas iniciadas por `PDF` reúnem os relatórios produzidos a partir dos códigos em RMarkdown.
-
-Os relatórios estão organizados de acordo com os temas estudados:
-
-- Regressão Linear Simples
-- Regressão Linear Múltipla
-- Regressão Logística
-- Análise Fatorial
-- Cluster
-- Escalonamento Multidimensional
-
-Os arquivos PDF apresentam as análises, os gráficos, os resultados dos modelos e as interpretações desenvolvidas em cada atividade.
+Alguns arquivos podem ser executados apenas quando não dependem de uma base externa ou quando a base necessária está disponível no ambiente de execução. Nos demais casos, seria necessário localizar ou disponibilizar novamente a base usada na atividade.
 
 ## Caminho dos Arquivos
 
-Os scripts que precisam acessar bases de dados utilizam o seguinte caminho:
+Nos scripts que acessam arquivos locais, foi utilizado:
 
 ```r
 setwd("~/Downloads")
 ```
 
-Isso indica que os arquivos utilizados pelos códigos devem estar na pasta `Downloads` do usuário. Em outro computador, caso a base esteja em uma pasta diferente, o caminho deve ser ajustado conforme a localização dos arquivos.
+Esse caminho indica que os arquivos de dados, quando disponíveis, devem ser colocados na pasta `Downloads`. Em outro computador, o caminho pode ser ajustado conforme a localização da base de dados.
 
 ## Tecnologias Utilizadas
 
 - **Linguagem:** R
-- **Ambiente de desenvolvimento:** RStudio
+- **Ambiente:** RStudio
 - **Documentação:** RMarkdown
-- **Análise estatística:** regressão, análise fatorial, cluster e escalonamento
+- **Análises:** regressão, análise fatorial, cluster e escalonamento
 - **Visualização:** gráficos estatísticos produzidos no R
 
-## Como Executar os Arquivos
+## Como Consultar o Repositório
 
-Para executar os materiais, é necessário ter o R e o RStudio instalados.
+Para consultar o material, escolha um dos temas na tabela acima. A pasta de códigos reúne os arquivos utilizados no desenvolvimento das análises, enquanto a pasta de PDFs reúne os relatórios e resultados correspondentes.
 
-1. Baixe ou clone este repositório.
-2. Coloque as bases de dados utilizadas pelos scripts na pasta `Downloads`.
-3. Abra o arquivo `.R` ou `.Rmd` correspondente no RStudio.
-4. Verifique se o caminho definido em `setwd("~/Downloads")` corresponde ao local dos arquivos.
-5. Execute o código ou faça a compilação do arquivo RMarkdown.
+Para executar um código, abra o arquivo no RStudio, verifique se as dependências e a base de dados estão disponíveis e confirme o caminho definido em `setwd("~/Downloads")`.
 
-Alguns scripts dependem de bases de dados externas e de pacotes específicos do R. Nesses casos, pode ser necessário instalar os pacotes solicitados no próprio código.
+## Objetivo
 
-## Objetivo do Repositório
-
-Este repositório tem como objetivo organizar os estudos de Estatística Multivariada, registrando a aplicação de diferentes técnicas estatísticas em R e reunindo os respectivos códigos, exercícios, análises e relatórios.
+Este repositório tem como objetivo organizar os estudos de Estatística Multivariada com R, registrando as técnicas aprendidas, os códigos desenvolvidos e os resultados obtidos nas atividades.
 
 ## Autoria
 
